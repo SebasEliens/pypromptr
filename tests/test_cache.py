@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 
@@ -217,34 +218,26 @@ def test_swr_returns_stale_on_expiry():
     assert result.content == "v1"  # type: ignore[attr-defined]
 
 
+def _eventually(check, timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return True
+        time.sleep(0.005)
+    return False
+
+
 def test_swr_refreshes_in_background():
-    refresh_done = threading.Event()
-
-    class SlowSource:
-        def keys(self): return ["key"]
-        def get_prompt(self, key: str) -> PromptLike:
-            p = _prompt("v2")
-            refresh_done.set()
-            return p
-
-    source = SlowSource()
-    cached = CachedPromptSource(source, ttl=0.01, strategy="swr")
-    # Seed the cache manually with v1
-    with cached._lock:
-        from pypromptr.cache import _CacheEntry
-        cached._cache["key"] = _CacheEntry(
-            prompt=_prompt("v1"), fetched_at=time.monotonic() - 1.0
-        )
-    # First call returns stale and triggers refresh
-    result = cached.get_prompt("key")
-    assert result.content == "v1"  # type: ignore[attr-defined]
-    # Wait for background refresh to complete
-    assert refresh_done.wait(timeout=2.0), "Background refresh did not complete"
-    time.sleep(0.01)  # let cache write settle
-    assert cached.get_prompt("key").content == "v2"  # type: ignore[attr-defined]
+    source = SpySource({"key": "v1"})
+    cached = CachedPromptSource(source, ttl=0.05, strategy="swr")
+    cached.get_prompt("key")
+    source._prompts["key"] = "v2"
+    time.sleep(0.06)
+    assert cached.get_prompt("key").content == "v1"  # type: ignore[attr-defined]
+    assert _eventually(lambda: cached.get_prompt("key").content == "v2")  # type: ignore[attr-defined]
 
 
-def test_swr_background_refresh_failure_keeps_stale():
+def test_swr_background_refresh_failure_keeps_stale_and_logs(caplog):
     fail_count = 0
 
     class FailingSource:
@@ -259,10 +252,10 @@ def test_swr_background_refresh_failure_keeps_stale():
     cached = CachedPromptSource(FailingSource(), ttl=0.01, strategy="swr")
     cached.get_prompt("key")  # warms cache with v1
     time.sleep(0.02)
-    with pytest.warns(UserWarning, match="background refresh"):
-        cached.get_prompt("key")   # triggers failing background refresh
-        time.sleep(0.05)           # wait for background thread
-
+    with caplog.at_level(logging.WARNING, logger="pypromptr.cache"):
+        cached.get_prompt("key")  # triggers failing background refresh
+        assert _eventually(lambda: "source unavailable" in caplog.text)
+    assert "'key'" in caplog.text
     # Stale v1 must still be in cache
     assert cached.get_prompt("key").content == "v1"  # type: ignore[attr-defined]
 
@@ -427,3 +420,138 @@ def test_integration_with_prompt_registry():
 def test_invalid_strategy_raises():
     with pytest.raises(ValueError, match="strategy"):
         CachedPromptSource(InMemoryPrompts({}), strategy="invalid")  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# Sync and async share one in-flight fetch per key
+# ---------------------------------------------------------------------------
+
+
+class GatedSource:
+    """Source whose fetches block until release() so tests can overlap callers."""
+
+    def __init__(self, content: str = "v1") -> None:
+        self.content = content
+        self.fetches = 0
+        self.gate = threading.Event()
+        self._lock = threading.Lock()
+
+    def get_prompt(self, key: str) -> PromptLike:
+        with self._lock:
+            self.fetches += 1
+            content = self.content
+        assert self.gate.wait(timeout=2.0)
+        return _prompt(content)
+
+
+async def test_async_concurrent_cold_miss_fetches_once():
+    source = GatedSource()
+    cached = CachedPromptSource(source, ttl=60)
+    callers = [asyncio.create_task(cached.aget_prompt("key")) for _ in range(10)]
+    await asyncio.sleep(0.05)
+    source.gate.set()
+    results = await asyncio.gather(*callers)
+    assert {r.content for r in results} == {"v1"}  # type: ignore[attr-defined]
+    assert source.fetches == 1
+
+
+async def test_sync_and_async_callers_share_one_fetch():
+    source = GatedSource()
+    cached = CachedPromptSource(source, ttl=60)
+    async_caller = asyncio.create_task(cached.aget_prompt("key"))
+    await asyncio.sleep(0.02)
+    sync_caller = asyncio.create_task(asyncio.to_thread(cached.get_prompt, "key"))
+    await asyncio.sleep(0.02)
+    source.gate.set()
+    assert (await async_caller).content == "v1"  # type: ignore[attr-defined]
+    assert (await sync_caller).content == "v1"  # type: ignore[attr-defined]
+    assert source.fetches == 1
+
+
+async def test_sync_call_on_the_event_loop_does_not_wait_on_an_async_fetch():
+    """A blocking get_prompt on the loop thread must not deadlock behind an aget_prompt in flight."""
+    release = asyncio.Event()
+
+    class Source:
+        def get_prompt(self, key: str) -> PromptLike:
+            return _prompt("sync")
+
+        async def aget_prompt(self, key: str) -> PromptLike:
+            await release.wait()
+            return _prompt("async")
+
+    cached = CachedPromptSource(Source(), ttl=60)
+    pending = asyncio.create_task(cached.aget_prompt("key"))
+    await asyncio.sleep(0)
+    assert cached.get_prompt("key").content == "sync"  # type: ignore[attr-defined]
+    release.set()
+    assert (await pending).content == "async"  # type: ignore[attr-defined]
+
+
+def test_invalidate_discards_a_fetch_already_in_flight():
+    source = GatedSource("v1")
+    cached = CachedPromptSource(source, ttl=60)
+    first: list[PromptLike] = []
+    caller = threading.Thread(target=lambda: first.append(cached.get_prompt("key")))
+    caller.start()
+    assert _eventually(lambda: source.fetches == 1)
+    cached.invalidate("key")
+    source.content = "v2"
+    source.gate.set()
+    caller.join()
+    assert first[0].content == "v1"  # type: ignore[attr-defined]
+    assert cached.get_prompt("key").content == "v2"  # type: ignore[attr-defined]
+    assert source.fetches == 2
+
+
+def test_clear_discards_fetches_already_in_flight():
+    source = GatedSource("v1")
+    cached = CachedPromptSource(source, ttl=60)
+    caller = threading.Thread(target=cached.get_prompt, args=("key",))
+    caller.start()
+    assert _eventually(lambda: source.fetches == 1)
+    cached.clear()
+    source.content = "v2"
+    source.gate.set()
+    caller.join()
+    assert cached.get_prompt("key").content == "v2"  # type: ignore[attr-defined]
+
+
+async def test_async_swr_refresh_failure_keeps_stale_and_logs(caplog):
+    class FlakySource:
+        healthy = True
+
+        async def aget_prompt(self, key: str) -> PromptLike:
+            if not self.healthy:
+                raise RuntimeError("source unavailable")
+            return _prompt("v1")
+
+    source = FlakySource()
+    cached = CachedPromptSource(source, ttl=0.01, strategy="swr")  # type: ignore[arg-type]
+    await cached.aget_prompt("key")
+    source.healthy = False
+    await asyncio.sleep(0.02)
+    with caplog.at_level(logging.WARNING, logger="pypromptr.cache"):
+        assert (await cached.aget_prompt("key")).content == "v1"  # type: ignore[attr-defined]
+        for _ in range(100):
+            if "source unavailable" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+    assert "source unavailable" in caplog.text
+    assert (await cached.aget_prompt("key")).content == "v1"  # type: ignore[attr-defined]
+
+
+async def test_async_swr_refresh_evicts_on_key_error():
+    source = SpySource({"key": "v1"})
+    cached = CachedPromptSource(source, ttl=0.01, strategy="swr")
+    await cached.aget_prompt("key")
+    del source._prompts["key"]
+    await asyncio.sleep(0.02)
+    assert (await cached.aget_prompt("key")).content == "v1"  # type: ignore[attr-defined]
+    for _ in range(100):
+        try:
+            await cached.aget_prompt("key")
+        except KeyError:
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("entry was not evicted after the source dropped the key")
