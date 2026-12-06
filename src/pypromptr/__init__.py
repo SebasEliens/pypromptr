@@ -3,10 +3,8 @@
 from pypromptr.prompts import (
     Message,
     MessagesPrompt,
-    MessagesPromptTemplate,
     RenderedPrompt,
     SimplePrompt,
-    SimplePromptTemplate,
 )
 from pypromptr.sources.callable import CallablePromptSource
 from pypromptr.sources.file import FilePromptMetadata, FilePrompts, FilePromptsConfig
@@ -59,13 +57,11 @@ __all__ = [
     "InMemoryPrompts",
     "Message",
     "MessagesPrompt",
-    "MessagesPromptTemplate",
     "PromptLike",
     "PromptRegistry",
     "PromptSource",
     "RenderedPrompt",
     "SimplePrompt",
-    "SimplePromptTemplate",
     # default registry
     "aget",
     "aget_prompt",

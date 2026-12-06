@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 from pypromptr import PromptRegistry
 from pypromptr.sources.langfuse import LangFusePrompts
-from pypromptr.prompts import SimplePrompt, SimplePromptTemplate
+from pypromptr.prompts import SimplePrompt
 
 
 def test_langfuse_prompts_keys_returns_prompt_names_from_client():
@@ -35,7 +35,7 @@ def test_langfuse_prompts_get_prompt_fetches_and_maps_to_simple_prompt():
     prompt = source.get_prompt("welcome")
 
     mock_client.get_prompt.assert_called_once_with("welcome")
-    assert isinstance(prompt, (SimplePrompt, SimplePromptTemplate))
+    assert isinstance(prompt, SimplePrompt)
     assert "Hello" in prompt.content
 
 

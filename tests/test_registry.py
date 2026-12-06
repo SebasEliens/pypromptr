@@ -10,7 +10,6 @@ from pypromptr import (
     PromptRegistry,
     RenderedPrompt,
     SimplePrompt,
-    SimplePromptTemplate,
 )
 
 
@@ -43,7 +42,7 @@ def test_registry_from_in_memory_returns_prompt_by_key():
 
 def test_registry_get_renders_prompt_with_variables():
     """I ask the registry for a key with template variables; I get the rendered prompt."""
-    greeting = SimplePromptTemplate(
+    greeting = SimplePrompt(
         metadata=MinimalMetadata(), content="Hello, {{name}}!"
     )
     registry = PromptRegistry(InMemoryPrompts({"greeting": greeting}))
@@ -227,7 +226,7 @@ def test_registry_aget_prompt_returns_same_result_as_get_prompt():
 def test_registry_aget_renders_prompt_with_template_variables():
     """aget() returns a rendered prompt with variables substituted."""
     registry = PromptRegistry(InMemoryPrompts({
-        "greeting": SimplePromptTemplate(metadata=MinimalMetadata(), content="Hello, {{name}}!"),
+        "greeting": SimplePrompt(metadata=MinimalMetadata(), content="Hello, {{name}}!"),
     }))
     rendered = asyncio.run(registry.aget("greeting", name="Alice"))
     assert isinstance(rendered, RenderedPrompt)

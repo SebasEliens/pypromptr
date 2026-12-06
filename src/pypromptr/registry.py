@@ -3,20 +3,9 @@ from __future__ import annotations
 import asyncio
 from typing import Protocol
 
-from pypromptr.prompts import (
-    MessagesPrompt,
-    MessagesPromptTemplate,
-    RenderedPrompt,
-    SimplePrompt,
-    SimplePromptTemplate,
-)
+from pypromptr.prompts import MessagesPrompt, RenderedPrompt, SimplePrompt
 
-PromptLike = (
-    SimplePrompt
-    | SimplePromptTemplate
-    | MessagesPrompt
-    | MessagesPromptTemplate
-)
+PromptLike = SimplePrompt | MessagesPrompt
 
 
 class PromptSource(Protocol):

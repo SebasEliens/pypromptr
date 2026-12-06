@@ -19,7 +19,7 @@ The fastest path is the module-level default registry — no `PromptRegistry` in
 
 ```python
 import pypromptr
-from pypromptr import FilePrompts, InMemoryPrompts, SimplePromptTemplate
+from pypromptr import FilePrompts, InMemoryPrompts, SimplePrompt
 
 # Register a directory of markdown files
 pypromptr.register_prompt_source(FilePrompts("prompts/"))
@@ -27,7 +27,7 @@ pypromptr.register_prompt_source(FilePrompts("prompts/"))
 # Or register individual prompts directly
 pypromptr.register_prompt(
     "welcome",
-    SimplePromptTemplate(content="Hello, {{name}}!", metadata={}),
+    SimplePrompt(content="Hello, {{name}}!", metadata={}),
 )
 
 # Get rendered content from anywhere in your app
@@ -48,7 +48,7 @@ from pypromptr import PromptRegistry, InMemoryPrompts, FilePrompts
 
 # Single source
 registry = PromptRegistry(InMemoryPrompts({
-    "welcome": SimplePromptTemplate(content="Hello, {{name}}!", metadata={}),
+    "welcome": SimplePrompt(content="Hello, {{name}}!", metadata={}),
 }))
 
 # From a directory of markdown files (lazy load on access)
@@ -204,7 +204,7 @@ Configure env vars or pass a custom client for alternatives (LangSmith, Helicone
 - `PromptRegistry` — main entry point.
 - `CachedPromptSource` — TTL / SWR caching wrapper for any source.
 - `InMemoryPrompts`, `FilePrompts`, `FilePromptsConfig`, `FilePromptMetadata`.
-- `SimplePrompt`, `SimplePromptTemplate`, `MessagesPrompt`, `MessagesPromptTemplate`, `Message`, `RenderedPrompt`.
+- `SimplePrompt`, `MessagesPrompt`, `Message`, `RenderedPrompt`. Both prompt types substitute `{{name}}` placeholders on `render(**kwargs)`.
 
 **Optional (requires `pypromptr[langfuse]`):**
 - `from pypromptr.langfuse_source import LangFusePrompts`

@@ -7,6 +7,12 @@ This project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `SimplePrompt` and `MessagesPrompt` now substitute `{{name}}` placeholders on `render(**kwargs)`. `SimplePromptTemplate` and `MessagesPromptTemplate` are removed; use the plain types.
+
+### Fixed
+- Prompts loaded by `FilePrompts`, `S3Prompts`, `GitRepoPrompts` and `HttpPrompts` ignored template variables on render.
+
 ## [0.1.0] — 2026-06-21
 
 ### Added

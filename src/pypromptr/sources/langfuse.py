@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
-from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt, SimplePromptTemplate
+from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
 
 if TYPE_CHECKING:
     pass  # langfuse client type not required at type-check time
@@ -60,7 +60,7 @@ class LangFusePrompts:
                 names.append(str(name))
         return sorted(names)
 
-    def get_prompt(self, key: str) -> SimplePrompt | SimplePromptTemplate | MessagesPrompt:
+    def get_prompt(self, key: str) -> SimplePrompt | MessagesPrompt:
         """Fetch prompt by name from LangFuse and map to pypromptr prompt type."""
         try:
             lf = self._client.get_prompt(key)
@@ -88,7 +88,4 @@ class LangFusePrompts:
                 return SimplePrompt(metadata=metadata, content="")
             return MessagesPrompt(metadata=metadata, messages=messages)
 
-        text = str(content)
-        if "{{" in text:
-            return SimplePromptTemplate(metadata=metadata, content=text)
-        return SimplePrompt(metadata=metadata, content=text)
+        return SimplePrompt(metadata=metadata, content=str(content))

@@ -108,7 +108,6 @@ def test_file_prompts_config_accepts_custom_message_delimiters(tmp_path: Path):
     assert source.get_prompt("one").content == "Single block"
 
 
-@pytest.mark.xfail(strict=True, reason="file prompts load as static types; render ignores variables")
 def test_file_prompt_with_placeholders_renders_variables(tmp_path: Path):
     """A file containing {{placeholders}} renders with the variables I pass to get()."""
     (tmp_path / "greet.md").write_text("---\ntitle: Greeting\n---\nHello {{name}}")

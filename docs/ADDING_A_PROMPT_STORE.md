@@ -6,7 +6,7 @@ pypromptr's registry works with any **PromptSource**: implement `get_prompt(key)
 
 ### Required: `get_prompt(key: str) -> PromptLike`
 
-Load and return the prompt for `key`. Return one of the pypromptr prompt types: `SimplePrompt`, `SimplePromptTemplate`, `MessagesPrompt`, or `MessagesPromptTemplate`.
+Load and return the prompt for `key`. Return one of the pypromptr prompt types: `SimplePrompt` (one content block) or `MessagesPrompt` (role/content messages). Both substitute `{{name}}` placeholders on render.
 
 **KeyError contract:** raise `KeyError(key)` when the key does not exist in your source. The registry catches `KeyError` to fall through to the next source in the chain. If your backend raises a different exception for missing keys (e.g. `FileNotFoundError`, `ValueError`), convert it to `KeyError` — otherwise the chain breaks and the error propagates to the caller.
 
