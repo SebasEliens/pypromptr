@@ -257,3 +257,73 @@ def test_registry_aget_prompt_with_file_source(tmp_path):
     registry = PromptRegistry(FilePrompts(tmp_path))
     result = asyncio.run(registry.aget_prompt("hello"))
     assert result.content == "Hello from file"
+
+
+# --- source contract and lazy keys ---
+
+
+class _CountingKeysSource:
+    def __init__(self, keys: list[str]) -> None:
+        self._keys = keys
+        self.keys_calls = 0
+
+    def keys(self) -> list[str]:
+        self.keys_calls += 1
+        return list(self._keys)
+
+    def get_prompt(self, key: str) -> PromptLike:
+        if key not in self._keys:
+            raise KeyError(key)
+        return SimplePrompt(metadata=MinimalMetadata(), content=key)
+
+
+def test_registry_construction_does_not_enumerate_sources():
+    """Building a registry over a remote source does no key listing until keys() is asked for."""
+    source = _CountingKeysSource(["a"])
+    registry = PromptRegistry(source)
+    assert source.keys_calls == 0
+    assert registry.get_prompt("a").content == "a"
+    assert source.keys_calls == 0
+
+
+def test_registry_keys_enumerates_sources_once():
+    source = _CountingKeysSource(["b", "a"])
+    registry = PromptRegistry(source)
+    assert registry.keys() == ["a", "b"]
+    assert registry.keys() == ["a", "b"]
+    assert source.keys_calls == 1
+
+
+def test_registry_keys_result_cannot_corrupt_the_registry():
+    registry = PromptRegistry(_CountingKeysSource(["a"]))
+    registry.keys().append("bogus")
+    assert registry.keys() == ["a"]
+
+
+def test_source_keys_reads_keyed_sources_and_skips_keyless_ones():
+    from pypromptr import KeyedPromptSource, source_keys
+
+    class KeylessSource:
+        def get_prompt(self, key: str) -> PromptLike:
+            raise KeyError(key)
+
+    keyed = InMemoryPrompts({"a": SimplePrompt(metadata=MinimalMetadata(), content="")})
+    assert isinstance(keyed, KeyedPromptSource)
+    assert source_keys(keyed) == ["a"]
+    assert not isinstance(KeylessSource(), KeyedPromptSource)
+    assert source_keys(KeylessSource()) == []
+
+
+def test_async_prompt_source_marks_native_async_sources():
+    from pypromptr import AsyncPromptSource
+
+    class NativeAsync:
+        def get_prompt(self, key: str) -> PromptLike:
+            raise AssertionError("sync path must not run")
+
+        async def aget_prompt(self, key: str) -> PromptLike:
+            return SimplePrompt(metadata=MinimalMetadata(), content="async")
+
+    assert isinstance(NativeAsync(), AsyncPromptSource)
+    assert not isinstance(InMemoryPrompts({}), AsyncPromptSource)
+    assert asyncio.run(PromptRegistry(NativeAsync()).aget_prompt("k")).content == "async"

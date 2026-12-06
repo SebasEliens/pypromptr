@@ -9,7 +9,7 @@ import warnings
 from dataclasses import dataclass
 from typing import Literal
 
-from pypromptr.registry import PromptLike, PromptSource, afetch
+from pypromptr.registry import PromptLike, PromptSource, afetch, source_keys
 
 
 @dataclass
@@ -105,11 +105,11 @@ class CachedPromptSource:
             ):
                 return list(self._keys_cache)
 
-        source_keys = self._source.keys() if hasattr(self._source, "keys") else []
+        keys = source_keys(self._source)
         with self._lock:
-            self._keys_cache = list(source_keys)
+            self._keys_cache = keys
             self._keys_fetched_at = time.monotonic()
-        return list(source_keys)
+        return list(keys)
 
     # ------------------------------------------------------------------
     # Sync get_prompt
