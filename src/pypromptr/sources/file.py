@@ -6,7 +6,7 @@ from typing import Type
 from pydantic import BaseModel, ConfigDict
 
 from pypromptr.prompts import MessagesPrompt, SimplePrompt
-from pypromptr._parsing import _parse_frontmatter, _parse_role_sections
+from pypromptr._parsing import parse_prompt_text
 
 
 class FilePromptMetadata(BaseModel):
@@ -17,20 +17,10 @@ class FilePromptMetadata(BaseModel):
     description: str | None = None
 
 
-class MessageDelimiters(BaseModel):
-    """Delimiters for message sections in file content (e.g. <user>...</user>)."""
-
-    user: str = "<user>"
-    system: str = "<system>"
-    assistant: str = "<assistant>"
-
-
 class FilePromptsConfig(BaseModel):
-    """Configuration for FilePrompts: extension, parsing strategy, message delimiters."""
+    """Configuration for FilePrompts: the file extension that marks a prompt."""
 
     extension: str = ".md"
-    parsing_strategy: str = "markdown"
-    message_delimiters: MessageDelimiters = MessageDelimiters()
 
 
 class FilePrompts:
@@ -69,10 +59,4 @@ class FilePrompts:
             raw = file.read_text()
         except (FileNotFoundError, IsADirectoryError):
             raise KeyError(key)
-        fm_dict, body = _parse_frontmatter(raw)
-        body = body.strip()
-        metadata = self._metadata_model.model_validate(fm_dict or {})
-        messages = _parse_role_sections(body)
-        if messages:
-            return MessagesPrompt(metadata=metadata, messages=messages)
-        return SimplePrompt(metadata=metadata, content=body or "")
+        return parse_prompt_text(raw, self._metadata_model)
