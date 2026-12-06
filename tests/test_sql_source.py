@@ -47,11 +47,6 @@ def test_keys_returns_all_rows():
 
 
 def test_keys_with_where_filter():
-    engine = make_engine_with_data([
-        {"key": "prod-prompt", "content": "Prod!", "metadata": json.dumps({"env": "prod"})},
-        {"key": "staging-prompt", "content": "Staging!", "metadata": json.dumps({"env": "staging"})},
-    ])
-    # Add env column to table by rebuilding with extra column
     from sqlalchemy import create_engine as ce, text as t
     eng = ce("sqlite:///:memory:", future=True)
     with eng.begin() as conn:

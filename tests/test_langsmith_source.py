@@ -165,7 +165,7 @@ def test_get_prompt_propagates_key_error_from_adapter():
 
 def test_langsmith_client_adapter_import_error_without_sdk():
     """LangSmithClientAdapter raises ImportError with helpful message when langsmith missing."""
-    langsmith = pytest.importorskip("langsmith")
+    pytest.importorskip("langsmith")
     # If langsmith IS installed, just verify we can instantiate without error
     from pypromptr.sources.langsmith import LangSmithClientAdapter
     _ = LangSmithClientAdapter(client=object())  # pass dummy client to skip real init

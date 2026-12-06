@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
-
-if TYPE_CHECKING:
-    pass  # langfuse client type not required at type-check time
-
 
 def _import_langfuse():
     try:
@@ -48,7 +44,7 @@ class LangFusePrompts:
                 kwargs["public_key"] = public_key
             if host is not None:
                 kwargs["host"] = host
-            self._client = Langfuse(**kwargs) if kwargs else Langfuse()
+            self._client = Langfuse(**kwargs)
 
     def keys(self) -> list[str]:
         """Return prompt names from LangFuse; no prompt bodies loaded."""

@@ -38,8 +38,6 @@ def _extract_content(lc_prompt: object) -> str | list[dict[str, str]]:
     {"role": ..., "content": ...} dicts for ChatPromptTemplate.
     Raises TypeError for unrecognised prompt types.
     """
-    type_name = type(lc_prompt).__name__
-
     # ChatPromptTemplate — messages-based prompt
     messages_attr = getattr(lc_prompt, "messages", None)
     if messages_attr is not None and isinstance(messages_attr, list):
