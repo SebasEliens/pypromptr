@@ -1,6 +1,7 @@
 """PromptRegistry and PromptSource: registry API and InMemoryPrompts."""
 from __future__ import annotations
 import asyncio
+from collections.abc import Iterable
 from typing import Protocol
 
 from pypromptr.prompts import MessagesPrompt, RenderedPrompt, SimplePrompt
@@ -52,6 +53,33 @@ class InMemoryPrompts:
         return self._prompts[key]
 
 
+async def afetch(source: PromptSource, key: str) -> PromptLike:
+    """Fetch key from one source: await its native aget_prompt, else run get_prompt in a thread."""
+    if hasattr(source, "aget_prompt"):
+        return await source.aget_prompt(key)
+    return await asyncio.to_thread(source.get_prompt, key)
+
+
+def resolve(sources: Iterable[PromptSource], key: str) -> PromptLike:
+    """Return key from the first source that has it. Raises KeyError if none does."""
+    for source in sources:
+        try:
+            return source.get_prompt(key)
+        except KeyError:
+            continue
+    raise KeyError(key)
+
+
+async def aresolve(sources: Iterable[PromptSource], key: str) -> PromptLike:
+    """Async resolve; uses each source's native aget_prompt when it has one."""
+    for source in sources:
+        try:
+            return await afetch(source, key)
+        except KeyError:
+            continue
+    raise KeyError(key)
+
+
 class PromptRegistry:
     """Registry that resolves prompts from one or more sources tried in order (first wins)."""
 
@@ -80,12 +108,7 @@ class PromptRegistry:
         return PromptRegistry(*self._sources, *other._sources)
 
     def get_prompt(self, key: str) -> PromptLike:
-        for source in self._sources:
-            try:
-                return source.get_prompt(key)
-            except KeyError:
-                continue
-        raise KeyError(key)
+        return resolve(self._sources, key)
 
     def get(self, key: str, **kwargs: object) -> RenderedPrompt:
         """Return the prompt for key, rendered with the given template variables."""
@@ -97,16 +120,8 @@ class PromptRegistry:
         Sources that implement aget_prompt are awaited directly. Sources
         without it have their get_prompt run in a thread pool.
         """
-        for source in self._sources:
-            try:
-                if hasattr(source, "aget_prompt"):
-                    return await source.aget_prompt(key)
-                return await asyncio.to_thread(source.get_prompt, key)
-            except KeyError:
-                continue
-        raise KeyError(key)
+        return await aresolve(self._sources, key)
 
     async def aget(self, key: str, **kwargs: object) -> RenderedPrompt:
-        """Async version of get; runs blocking source I/O in a thread pool."""
-        prompt = await self.aget_prompt(key)
-        return prompt.render(**kwargs)
+        """Async version of get."""
+        return (await self.aget_prompt(key)).render(**kwargs)

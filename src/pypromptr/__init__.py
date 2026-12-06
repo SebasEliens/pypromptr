@@ -34,12 +34,12 @@ def get(key: str, **kwargs: object) -> RenderedPrompt:
 
 
 async def aget_prompt(key: str) -> PromptLike:
-    """Async version of get_prompt; runs blocking source I/O in a thread pool."""
+    """Async version of get_prompt; awaits native async sources, runs sync ones in a thread pool."""
     return await _registry.aget_prompt(key)
 
 
 async def aget(key: str, **kwargs: object) -> RenderedPrompt:
-    """Async version of get; runs blocking source I/O in a thread pool."""
+    """Async version of get; awaits native async sources, runs sync ones in a thread pool."""
     return await _registry.aget(key, **kwargs)
 
 
