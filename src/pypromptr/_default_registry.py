@@ -1,10 +1,9 @@
 """Module-level default registry: register_prompt, register_prompt_source, get_prompt, get, aget_prompt, aget, clear."""
 
-import asyncio
 import threading
 
 from pypromptr.prompts import RenderedPrompt
-from pypromptr.registry import PromptLike, PromptSource
+from pypromptr.registry import InMemoryPrompts, PromptLike, PromptSource, aresolve, resolve
 
 
 class _DefaultRegistry:
@@ -22,30 +21,22 @@ class _DefaultRegistry:
         with self._lock:
             self._sources.insert(0, source)
 
-    def get_prompt(self, key: str) -> PromptLike:
-        # Snapshot inside lock, do I/O outside — never hold lock during a network call.
+    def _snapshot(self) -> list[PromptSource]:
+        # Copy under the lock, resolve outside it: never hold the lock during source I/O.
         with self._lock:
-            overrides = dict(self._overrides)
-            sources = list(self._sources)
-        if key in overrides:
-            return overrides[key]
-        for source in sources:
-            try:
-                return source.get_prompt(key)
-            except KeyError:
-                continue
-        raise KeyError(key)
+            return [InMemoryPrompts(self._overrides), *self._sources]
+
+    def get_prompt(self, key: str) -> PromptLike:
+        return resolve(self._snapshot(), key)
 
     def get(self, key: str, **kwargs: object) -> RenderedPrompt:
         return self.get_prompt(key).render(**kwargs)
 
     async def aget_prompt(self, key: str) -> PromptLike:
-        return await asyncio.to_thread(self.get_prompt, key)
+        return await aresolve(self._snapshot(), key)
 
     async def aget(self, key: str, **kwargs: object) -> RenderedPrompt:
-        # render() is pure Python — no I/O — so no thread needed after the fetch.
-        prompt = await self.aget_prompt(key)
-        return prompt.render(**kwargs)
+        return (await self.aget_prompt(key)).render(**kwargs)
 
     def clear(self) -> None:
         with self._lock:

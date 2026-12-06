@@ -106,3 +106,12 @@ def test_file_prompts_config_accepts_custom_message_delimiters(tmp_path: Path):
     })
     assert source.keys() == ["one"]
     assert source.get_prompt("one").content == "Single block"
+
+
+def test_file_prompt_with_placeholders_renders_variables(tmp_path: Path):
+    """A file containing {{placeholders}} renders with the variables I pass to get()."""
+    (tmp_path / "greet.md").write_text("---\ntitle: Greeting\n---\nHello {{name}}")
+    (tmp_path / "chat.md").write_text("## system\nYou help {{name}}.\n## user\nHi")
+    registry = PromptRegistry(FilePrompts(tmp_path))
+    assert registry.get("greet", name="Ann").content == "Hello Ann"
+    assert registry.get("chat", name="Ann").messages[0]["content"] == "You help Ann."

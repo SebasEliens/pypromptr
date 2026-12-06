@@ -1,4 +1,4 @@
-"""Prompt type hierarchy: SimplePrompt, MessagesPrompt, templates, and RenderedPrompt."""
+"""Prompt types: SimplePrompt, MessagesPrompt, and RenderedPrompt."""
 
 from typing import TypedDict
 
@@ -20,36 +20,21 @@ class RenderedPrompt(BaseModel):
     messages: list[Message] = []
 
 
+def _substitute(content: str, variables: dict[str, object]) -> str:
+    """Replace {{key}} placeholders in content with values from variables."""
+    for key, value in variables.items():
+        content = content.replace(f"{{{{{key}}}}}", str(value))
+    return content
+
+
 class SimplePrompt(BaseModel):
-    """Static single-block prompt; render returns the same content."""
+    """Single-block prompt; render substitutes {{key}} placeholders."""
 
     metadata: BaseModel
     content: str
 
     def render(self, **kwargs: object) -> RenderedPrompt:
-        return RenderedPrompt(
-            metadata=self.metadata,
-            content=self.content,
-            messages=[Message(role="user", content=self.content)],
-        )
-
-
-def _substitute(content: str, **kwargs: str) -> str:
-    """Replace {{key}} placeholders in content with values from kwargs."""
-    result = content
-    for key, value in kwargs.items():
-        result = result.replace(f"{{{{{key}}}}}", str(value))
-    return result
-
-
-class SimplePromptTemplate(BaseModel):
-    """Single-block prompt with placeholders; render substitutes variables."""
-
-    metadata: BaseModel
-    content: str
-
-    def render(self, **kwargs: object) -> RenderedPrompt:
-        content = _substitute(self.content, **kwargs)
+        content = _substitute(self.content, kwargs)
         return RenderedPrompt(
             metadata=self.metadata,
             content=content,
@@ -58,7 +43,7 @@ class SimplePromptTemplate(BaseModel):
 
 
 class MessagesPrompt(BaseModel):
-    """Static multi-block prompt; render returns the same messages."""
+    """Multi-block prompt; render substitutes {{key}} placeholders in each message."""
 
     metadata: BaseModel
     messages: list[Message]
@@ -66,27 +51,8 @@ class MessagesPrompt(BaseModel):
     def render(self, **kwargs: object) -> RenderedPrompt:
         return RenderedPrompt(
             metadata=self.metadata,
-            content="",
-            messages=self.messages,
-        )
-
-
-class MessagesPromptTemplate(BaseModel):
-    """Multi-block prompt with placeholders; render substitutes variables in each message."""
-
-    metadata: BaseModel
-    messages: list[Message]
-
-    def render(self, **kwargs: object) -> RenderedPrompt:
-        rendered_messages: list[Message] = [
-            Message(
-                role=msg["role"],
-                content=_substitute(msg.get("content", ""), **kwargs),
-            )
-            for msg in self.messages
-        ]
-        return RenderedPrompt(
-            metadata=self.metadata,
-            content="",
-            messages=rendered_messages,
+            messages=[
+                Message(role=m["role"], content=_substitute(m["content"], kwargs))
+                for m in self.messages
+            ],
         )

@@ -6,10 +6,10 @@ import asyncio
 import threading
 import time
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
-from pypromptr.registry import PromptLike, PromptSource
+from pypromptr.registry import PromptLike, PromptSource, afetch
 
 
 @dataclass
@@ -190,11 +190,7 @@ class CachedPromptSource:
 
         # Slow path — no per-key async lock here; double-fetch on concurrent
         # cold misses is acceptable (idempotent and rare)
-        if hasattr(self._source, "aget_prompt"):
-            prompt = await self._source.aget_prompt(key)
-        else:
-            prompt = await asyncio.to_thread(self._source.get_prompt, key)
-
+        prompt = await afetch(self._source, key)
         with self._lock:
             # Only write if a fresher entry hasn't arrived while we awaited
             existing = self._cache.get(key)
@@ -204,10 +200,7 @@ class CachedPromptSource:
 
     async def _background_refresh_async(self, key: str) -> None:
         try:
-            if hasattr(self._source, "aget_prompt"):
-                prompt = await self._source.aget_prompt(key)
-            else:
-                prompt = await asyncio.to_thread(self._source.get_prompt, key)
+            prompt = await afetch(self._source, key)
             with self._lock:
                 self._cache[key] = _CacheEntry(prompt=prompt, fetched_at=time.monotonic())
         except KeyError:

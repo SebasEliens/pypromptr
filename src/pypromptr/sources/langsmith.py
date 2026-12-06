@@ -7,7 +7,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from pypromptr.prompts import Message, MessagesPrompt, MessagesPromptTemplate, SimplePrompt, SimplePromptTemplate
+from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
 from pypromptr.registry import PromptLike
 
 
@@ -182,23 +182,10 @@ class LangSmithPrompts:
         raw = self._adapter.pull(identifier)
 
         metadata = LangSmithPromptMetadata()
-
         if isinstance(raw, list):
-            # Chat prompt — list of role/content dicts
             messages = [
-                Message(
-                    role=m["role"],
-                    content=_langchain_to_mustache(m["content"]),
-                )
+                Message(role=m["role"], content=_langchain_to_mustache(m["content"]))
                 for m in raw
             ]
-            has_template = any("{{" in msg["content"] for msg in messages)
-            if has_template:
-                return MessagesPromptTemplate(metadata=metadata, messages=messages)
             return MessagesPrompt(metadata=metadata, messages=messages)
-
-        # Simple / template prompt
-        converted = _langchain_to_mustache(raw)
-        if "{{" in converted:
-            return SimplePromptTemplate(metadata=metadata, content=converted)
-        return SimplePrompt(metadata=metadata, content=converted)
+        return SimplePrompt(metadata=metadata, content=_langchain_to_mustache(raw))

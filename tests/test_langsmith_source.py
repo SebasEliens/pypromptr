@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from pypromptr import PromptRegistry, SimplePrompt, SimplePromptTemplate
-from pypromptr.prompts import MessagesPrompt, MessagesPromptTemplate
+from pypromptr import PromptRegistry, SimplePrompt
+from pypromptr.prompts import MessagesPrompt
 from pypromptr.sources.langsmith import (
     FakeLangSmithAdapter,
     LangSmithPrompts,
@@ -96,7 +96,7 @@ def test_get_prompt_returns_simple_prompt_template_for_template_content():
     adapter = FakeLangSmithAdapter({"myorg/welcome": "Hello {name}!"})
     source = LangSmithPrompts({"welcome": "myorg/welcome"}, adapter=adapter)
     prompt = source.get_prompt("welcome")
-    assert isinstance(prompt, SimplePromptTemplate)
+    assert isinstance(prompt, SimplePrompt)
     assert prompt.content == "Hello {{name}}!"
 
 
@@ -120,7 +120,7 @@ def test_get_prompt_returns_messages_prompt_for_chat_content():
     adapter = FakeLangSmithAdapter({"myorg/chat": messages})
     source = LangSmithPrompts({"chat": "myorg/chat"}, adapter=adapter)
     prompt = source.get_prompt("chat")
-    assert isinstance(prompt, MessagesPromptTemplate)
+    assert isinstance(prompt, MessagesPrompt)
     assert prompt.messages[0]["role"] == "system"
     assert prompt.messages[1]["content"] == "Tell me about {{topic}}."
 

@@ -13,8 +13,9 @@ except ImportError:
 
 pytestmark = pytest.mark.skipif(not HAS_SQLALCHEMY, reason="sqlalchemy not installed")
 
+from pypromptr import PromptRegistry
 from pypromptr.sources.sql import SqlPrompts
-from pypromptr.prompts import SimplePrompt, SimplePromptTemplate
+from pypromptr.prompts import SimplePrompt
 
 
 def make_engine_with_data(rows):
@@ -73,14 +74,12 @@ def test_get_prompt_returns_simple_prompt():
     assert prompt.content == "Hello!"
 
 
-def test_get_prompt_returns_template_when_placeholders_present():
+def test_get_prompt_with_placeholders_renders_variables():
     engine = make_engine_with_data([
         {"key": "tmpl", "content": "Hello, {{name}}!", "metadata": None},
     ])
-    source = SqlPrompts(engine=engine)
-    prompt = source.get_prompt("tmpl")
-    assert isinstance(prompt, SimplePromptTemplate)
-    assert "{{name}}" in prompt.content
+    registry = PromptRegistry(SqlPrompts(engine=engine))
+    assert registry.get("tmpl", name="Ann").content == "Hello, Ann!"
 
 
 def test_get_prompt_includes_metadata_from_json_column():

@@ -5,10 +5,8 @@ from pydantic import BaseModel, ValidationError
 
 from pypromptr.prompts import (
     MessagesPrompt,
-    MessagesPromptTemplate,
     RenderedPrompt,
     SimplePrompt,
-    SimplePromptTemplate,
 )
 
 
@@ -27,9 +25,9 @@ def test_simple_prompt_render_returns_same_content():
     assert result.metadata == prompt.metadata
 
 
-def test_simple_prompt_template_render_substitutes_variables():
+def test_simple_prompt_render_substitutes_variables():
     """I have a prompt with placeholders; when I render it with variables, I get the final string."""
-    prompt = SimplePromptTemplate(
+    prompt = SimplePrompt(
         metadata=MinimalMetadata(), content="Hello, {{name}}!"
     )
     result = prompt.render(name="Alice")
@@ -47,10 +45,10 @@ def test_messages_prompt_render_returns_same_messages():
     assert result.messages == messages
 
 
-def test_messages_prompt_template_render_substitutes_variables():
+def test_messages_prompt_render_substitutes_variables():
     """I have a multi-message prompt with placeholders; when I render it with variables, I get the final messages."""
     messages = [{"role": "user", "content": "Hello, {{name}}"}]
-    prompt = MessagesPromptTemplate(
+    prompt = MessagesPrompt(
         metadata=MinimalMetadata(), messages=messages
     )
     result = prompt.render(name="Alice")

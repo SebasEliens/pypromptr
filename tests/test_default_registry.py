@@ -11,7 +11,6 @@ from pypromptr import (
     InMemoryPrompts,
     RenderedPrompt,
     SimplePrompt,
-    SimplePromptTemplate,
 )
 
 
@@ -86,7 +85,7 @@ def test_get_renders_prompt_with_template_variables():
     """get() returns a rendered prompt with variables substituted."""
     pypromptr.register_prompt(
         "greeting",
-        SimplePromptTemplate(metadata=MinimalMetadata(), content="Hello, {{name}}!"),
+        SimplePrompt(metadata=MinimalMetadata(), content="Hello, {{name}}!"),
     )
     rendered = pypromptr.get("greeting", name="Alice")
     assert isinstance(rendered, RenderedPrompt)
@@ -177,7 +176,7 @@ def test_aget_renders_prompt_with_template_variables():
     """aget() returns a rendered prompt with variables substituted, same as sync get()."""
     pypromptr.register_prompt(
         "tmpl",
-        SimplePromptTemplate(metadata=MinimalMetadata(), content="Hi, {{name}}!"),
+        SimplePrompt(metadata=MinimalMetadata(), content="Hi, {{name}}!"),
     )
     rendered = asyncio.run(pypromptr.aget("tmpl", name="Bob"))
     assert isinstance(rendered, RenderedPrompt)
@@ -188,3 +187,12 @@ def test_aget_prompt_raises_key_error_for_missing_key():
     """aget_prompt raises KeyError (wrapped in asyncio) when key is not registered."""
     with pytest.raises(KeyError):
         asyncio.run(pypromptr.aget_prompt("nonexistent"))
+
+
+async def test_aget_awaits_async_source_natively():
+    """A source with native async (here an async callable) resolves through the default registry's aget."""
+    async def fetch() -> SimplePrompt:
+        return SimplePrompt(metadata=MinimalMetadata(), content="from async")
+
+    pypromptr.register_prompt_source(pypromptr.CallablePromptSource({"a": fetch}))
+    assert (await pypromptr.aget("a")).content == "from async"

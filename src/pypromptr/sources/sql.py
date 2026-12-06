@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from pypromptr._parsing import _MinimalMetadata
-from pypromptr.prompts import MessagesPrompt, SimplePrompt, SimplePromptTemplate
+from pypromptr.prompts import SimplePrompt
 
 
 def _import_sqlalchemy():
@@ -64,7 +64,7 @@ class SqlPrompts:
             rows = conn.execute(sql, params).fetchall()
         return [row[0] for row in rows]
 
-    def get_prompt(self, key: str) -> SimplePrompt | SimplePromptTemplate | MessagesPrompt:
+    def get_prompt(self, key: str) -> SimplePrompt:
         """Fetch and parse the prompt for key. Raises KeyError if no row found."""
         _, text = _import_sqlalchemy()
         where_clause = self._build_where_clause()
@@ -91,8 +91,4 @@ class SqlPrompts:
                 meta_dict = {}
         else:
             meta_dict = {}
-        metadata = _MinimalMetadata.model_validate(meta_dict)
-        # Detect template by presence of {{ placeholder syntax
-        if "{{" in content:
-            return SimplePromptTemplate(metadata=metadata, content=content)
-        return SimplePrompt(metadata=metadata, content=content)
+        return SimplePrompt(metadata=_MinimalMetadata.model_validate(meta_dict), content=content)
