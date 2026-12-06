@@ -219,7 +219,6 @@ def test_swr_returns_stale_on_expiry():
 
 def test_swr_refreshes_in_background():
     refresh_done = threading.Event()
-    original_get = None
 
     class SlowSource:
         def keys(self): return ["key"]
