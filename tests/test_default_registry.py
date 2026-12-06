@@ -188,3 +188,13 @@ def test_aget_prompt_raises_key_error_for_missing_key():
     """aget_prompt raises KeyError (wrapped in asyncio) when key is not registered."""
     with pytest.raises(KeyError):
         asyncio.run(pypromptr.aget_prompt("nonexistent"))
+
+
+@pytest.mark.xfail(strict=True, reason="default registry runs the sync chain in a thread, ignoring native aget_prompt")
+async def test_aget_awaits_async_source_natively():
+    """A source with native async (here an async callable) resolves through the default registry's aget."""
+    async def fetch() -> SimplePrompt:
+        return SimplePrompt(metadata=MinimalMetadata(), content="from async")
+
+    pypromptr.register_prompt_source(pypromptr.CallablePromptSource({"a": fetch}))
+    assert (await pypromptr.aget("a")).content == "from async"
