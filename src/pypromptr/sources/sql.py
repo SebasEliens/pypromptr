@@ -86,13 +86,17 @@ class SqlPrompts:
             row = conn.execute(sql, params).fetchone()
         if row is None:
             raise KeyError(key)
-        content, metadata_json = row[0], row[1]
-        # Parse metadata from JSON column
-        if metadata_json:
-            try:
-                meta_dict = json.loads(metadata_json)
-            except (json.JSONDecodeError, TypeError):
-                meta_dict = {}
-        else:
-            meta_dict = {}
-        return parse_prompt_text(content, self._metadata_model, metadata=meta_dict)
+        content, metadata = row[0], row[1]
+        return parse_prompt_text(content, self._metadata_model, metadata=_metadata_dict(key, metadata))
+
+
+def _metadata_dict(key: str, value: Any) -> dict[str, Any]:
+    """Metadata column value as a dict: NULL, JSON text, or a dict a JSON/JSONB driver already decoded."""
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return value
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Prompt {key!r} has invalid JSON in its metadata column: {e}") from e

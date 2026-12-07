@@ -15,6 +15,7 @@ This project uses [semantic versioning](https://semver.org/).
 - `SimplePrompt` and `MessagesPrompt` now substitute `{{name}}` placeholders on `render(**kwargs)`. `SimplePromptTemplate` and `MessagesPromptTemplate` are removed; use the plain types.
 
 ### Fixed
+- `SqlPrompts` dropped metadata when the driver returned a JSON/JSONB column as a dict, and silently replaced malformed metadata JSON with empty metadata; it now uses the dict and raises `ValueError` on invalid JSON.
 - Prompts loaded by `FilePrompts`, `S3Prompts`, `GitRepoPrompts` and `HttpPrompts` ignored template variables on render.
 - The default registry's `aget`/`aget_prompt` ran every source's sync `get_prompt` in a thread, so native async sources (async `CallablePromptSource` entries, `CachedPromptSource`) failed or skipped their async path. Both registries now share one resolver.
 - `GitRepoPrompts` listed prompts in subdirectories by file name but could not read them. Nested prompts are now keyed by their path under `path`, e.g. `team/welcome`.

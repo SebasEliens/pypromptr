@@ -144,7 +144,6 @@ def test_metadata_model_validates_merged_metadata():
     assert prompt.metadata == Meta(title="Front", version=3)
 
 
-@pytest.mark.xfail(strict=True, reason="a JSON column the driver already decoded is dropped")
 def test_metadata_from_a_json_column_the_driver_decodes():
     """Drivers for JSON/JSONB columns (e.g. Postgres) return a dict, not a string; its keys become metadata."""
     import sqlite3
@@ -162,7 +161,6 @@ def test_metadata_from_a_json_column_the_driver_decodes():
     assert prompt.metadata.model_extra["title"] == "Greeting"
 
 
-@pytest.mark.xfail(strict=True, reason="malformed metadata JSON is silently replaced by empty metadata")
 def test_malformed_metadata_json_raises():
     """A row whose metadata is not valid JSON is a data error, not empty metadata."""
     engine = make_engine_with_data([{"key": "bad", "content": "Hi", "metadata": "{not json"}])
