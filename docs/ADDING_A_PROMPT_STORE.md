@@ -31,10 +31,35 @@ Return the set of prompt keys **without** loading prompt bodies. When present, t
 
 Omit `keys()` if listing all prompts is expensive or unsupported by your backend (e.g. a remote store with no list API).
 
+## Text stores: subclass `TextPrompts`
+
+If your store holds one text document per key (files, objects, blobs, rows of markdown), subclass `TextPrompts` and implement two methods. Parsing is shared: YAML frontmatter becomes metadata (validated by `metadata_model`), and `## system` / `## user` / `## assistant` sections become a `MessagesPrompt`.
+
+```python
+from pypromptr import TextPrompts
+
+class MyStorePrompts(TextPrompts):
+    def __init__(self, client, *, metadata_model=None):
+        super().__init__(metadata_model=metadata_model)
+        self._client = client
+
+    def keys(self) -> list[str]:
+        return self._client.list_names()
+
+    def read(self, key: str) -> str:
+        try:
+            return self._client.fetch_text(key)
+        except MyStoreNotFound:
+            raise KeyError(key) from None
+```
+
+If your store keeps metadata in its own field rather than in frontmatter (as `SqlPrompts` does with its JSON column), implement `get_prompt` yourself and parse the text with `parse_prompt_text(text, metadata_model, metadata=fields)` from `pypromptr._parsing`; `fields` override frontmatter keys.
+
 ## Built-in sources
 
 - **InMemoryPrompts** — dict of key → prompt; no I/O.
-- **FilePrompts** — directory of markdown files; lazy load on `get_prompt(key)`.
+- **FilePrompts**, **S3Prompts**, **GitRepoPrompts**, **HttpPrompts** — `TextPrompts` over a directory, a bucket, a Git ref, or HTTP endpoints.
+- **InMemoryTextPrompts** — `TextPrompts` over a dict of key → raw text; handy in tests.
 - **LangFusePrompts** — optional extra; `pip install pypromptr[langfuse]`. See below.
 
 ## LangFuse (optional)
@@ -50,7 +75,7 @@ Usage:
 
 ```python
 from pypromptr import PromptRegistry
-from pypromptr.langfuse_source import LangFusePrompts
+from pypromptr.sources.langfuse import LangFusePrompts
 
 registry = PromptRegistry(LangFusePrompts())
 prompt = registry.get_prompt("my-prompt-name")

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(not HAS_SQLALCHEMY, reason="sqlalchemy not insta
 
 from pypromptr import PromptRegistry
 from pypromptr.sources.sql import SqlPrompts
-from pypromptr.prompts import SimplePrompt
+from pypromptr.prompts import MessagesPrompt, SimplePrompt
 
 
 def make_engine_with_data(rows):
@@ -47,11 +47,6 @@ def test_keys_returns_all_rows():
 
 
 def test_keys_with_where_filter():
-    engine = make_engine_with_data([
-        {"key": "prod-prompt", "content": "Prod!", "metadata": json.dumps({"env": "prod"})},
-        {"key": "staging-prompt", "content": "Staging!", "metadata": json.dumps({"env": "staging"})},
-    ])
-    # Add env column to table by rebuilding with extra column
     from sqlalchemy import create_engine as ce, text as t
     eng = ce("sqlite:///:memory:", future=True)
     with eng.begin() as conn:
@@ -89,6 +84,24 @@ def test_get_prompt_includes_metadata_from_json_column():
     source = SqlPrompts(engine=engine)
     prompt = source.get_prompt("meta")
     assert prompt.metadata.model_extra["title"] == "My Prompt"
+
+
+def test_get_prompt_parses_role_sections_as_messages_and_keeps_json_metadata():
+    engine = make_engine_with_data([
+        {
+            "key": "chat",
+            "content": "## system\nYou are helpful.\n\n## user\nHi {{name}}!",
+            "metadata": json.dumps({"title": "Chat"}),
+        },
+    ])
+    registry = PromptRegistry(SqlPrompts(engine=engine))
+    prompt = registry.get_prompt("chat")
+    assert isinstance(prompt, MessagesPrompt)
+    assert prompt.metadata.model_extra["title"] == "Chat"
+    assert registry.get("chat", name="Ann").messages == [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "Hi Ann!"},
+    ]
 
 
 def test_get_prompt_raises_key_error_for_unknown_key():

@@ -23,18 +23,13 @@ def test_file_prompts_lists_keys_from_directory_and_loads_on_get(tmp_path: Path)
     assert prompt.content == "Hello"
 
 
-def test_file_prompts_accepts_config_as_dict_and_uses_extension(tmp_path: Path):
-    """I can pass config as a dict; extension and delimiters are validated and used."""
+def test_file_prompts_extension_picks_which_files_are_prompts(tmp_path: Path):
+    """I can pass an extension; only files with it are prompts."""
     (tmp_path / "readme.txt").write_text("Read me")
-    source = FilePrompts(tmp_path, config={"extension": ".txt"})
+    (tmp_path / "other.md").write_text("Other")
+    source = FilePrompts(tmp_path, extension=".txt")
     assert source.keys() == ["readme"]
     assert source.get_prompt("readme").content == "Read me"
-
-
-def test_file_prompts_invalid_config_raises_validation_error(tmp_path: Path):
-    """Invalid config (e.g. wrong type) is rejected at construction."""
-    with pytest.raises(ValidationError):
-        FilePrompts(tmp_path, config={"extension": 123})
 
 
 def test_file_prompts_frontmatter_becomes_prompt_metadata(tmp_path: Path):
@@ -96,16 +91,6 @@ def test_file_prompts_metadata_model_validates_frontmatter(tmp_path: Path):
     (tmp_path / "invalid.md").write_text("---\ntitle: Hi\ncount: not_an_int\n---\nBody")
     with pytest.raises(ValidationError):
         source.get_prompt("invalid")
-
-
-def test_file_prompts_config_accepts_custom_message_delimiters(tmp_path: Path):
-    """I can pass custom message_delimiters in config (e.g. for parsing <user>...</user>); config is validated."""
-    (tmp_path / "one.md").write_text("Single block")
-    source = FilePrompts(tmp_path, config={
-        "message_delimiters": {"user": "<user>", "system": "<system>", "assistant": "<assistant>"},
-    })
-    assert source.keys() == ["one"]
-    assert source.get_prompt("one").content == "Single block"
 
 
 def test_file_prompt_with_placeholders_renders_variables(tmp_path: Path):

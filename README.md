@@ -70,9 +70,11 @@ combined = app_prompts + lib_prompts
 | Source | Use case |
 |--------|----------|
 | **InMemoryPrompts** | Dict of key → prompt; no I/O. |
-| **FilePrompts** | Directory of markdown files; keys from filenames; lazy load on `get_prompt(key)`. |
+| **FilePrompts** | Directory of markdown files; keys from filenames; lazy load on `get_prompt(key)`. `FilePrompts(path, extension=".md")`. |
+| **S3Prompts**, **GitRepoPrompts**, **HttpPrompts** | Optional extras (`s3`, `git`, `http`): the same text format from a bucket, a Git ref, or HTTP endpoints. |
+| **TextPrompts** | Base of the four text sources above. Subclass it and implement `keys()` and `read(key) -> str` (raise `KeyError(key)` when missing) to load text from any other store; parsing is shared. `InMemoryTextPrompts(dict)` holds raw text in memory. |
 | **CallablePromptSource** | Dict of callables invoked on demand — wrap any custom fetch logic. |
-| **LangFusePrompts** | Optional: `pip install pypromptr[langfuse]`, then `from pypromptr.langfuse_source import LangFusePrompts`. |
+| **LangFusePrompts** | Optional: `pip install pypromptr[langfuse]`, then `from pypromptr.sources.langfuse import LangFusePrompts`. |
 
 ### CallablePromptSource
 
@@ -190,7 +192,7 @@ Configure via environment (`LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFU
 
 ```python
 from pypromptr import PromptRegistry
-from pypromptr.langfuse_source import LangFusePrompts
+from pypromptr.sources.langfuse import LangFusePrompts
 
 registry = PromptRegistry(LangFusePrompts())
 rendered = registry.get("my-prompt-name", **variables)
@@ -203,11 +205,11 @@ Configure env vars or pass a custom client for alternatives (LangSmith, Helicone
 **From `pypromptr`:**
 - `PromptRegistry` — main entry point.
 - `CachedPromptSource` — TTL / SWR caching wrapper for any source.
-- `InMemoryPrompts`, `FilePrompts`, `FilePromptsConfig`, `FilePromptMetadata`.
+- `InMemoryPrompts`, `FilePrompts`, `FilePromptMetadata`, `TextPrompts`, `InMemoryTextPrompts`.
 - `SimplePrompt`, `MessagesPrompt`, `Message`, `RenderedPrompt`. Both prompt types substitute `{{name}}` placeholders on `render(**kwargs)`.
 
 **Optional (requires `pypromptr[langfuse]`):**
-- `from pypromptr.langfuse_source import LangFusePrompts`
+- `from pypromptr.sources.langfuse import LangFusePrompts`
 
 Use `PromptRegistry(*sources)` with any `PromptSource` (implement `keys()` and `get_prompt(key)`). There is no separate `from_mapping` or `load_source`; use `InMemoryPrompts(mapping)` or `FilePrompts(path)` and pass them to `PromptRegistry`.
 

@@ -1,62 +1,56 @@
-"""Tests for GitRepoPrompts. Uses FakeGitAdapter — no gitpython required."""
+"""Tests for GitRepoPrompts against a real local repository. Requires gitpython."""
+
+from pathlib import Path
 
 import pytest
 
-from pypromptr.sources.git import FakeGitAdapter, GitRepoPrompts
 from pypromptr.prompts import MessagesPrompt, SimplePrompt
+from pypromptr.sources.git import GitRepoPrompts
+
+git = pytest.importorskip("git")
 
 
-PLAIN_TEXT = "Hello from git!"
-
-FRONTMATTER_TEXT = """\
----
-title: Git Prompt
----
-Body from git.
-"""
-
-MESSAGES_TEXT = """\
-## system
-You are a git-based assistant.
-
-## user
-What is a commit?
-"""
-
-
-def make_source(files):
-    return GitRepoPrompts(adapter=FakeGitAdapter(files))
+@pytest.fixture
+def repo(tmp_path: Path):
+    repo = git.Repo.init(tmp_path)
+    with repo.config_writer() as cw:
+        cw.set_value("user", "name", "Test")
+        cw.set_value("user", "email", "test@example.com")
+    prompts = tmp_path / "prompts"
+    prompts.mkdir()
+    (prompts / "greeting.md").write_text("---\ntitle: Git Prompt\n---\nHello from git!")
+    (prompts / "chat.md").write_text("## system\nYou know git.\n## user\nWhat is a commit?")
+    (prompts / "notes.txt").write_text("not a prompt")
+    repo.index.add(["prompts/greeting.md", "prompts/chat.md", "prompts/notes.txt"])
+    repo.index.commit("v1")
+    repo.create_tag("v1")
+    (prompts / "greeting.md").write_text("Hello again!")
+    repo.index.add(["prompts/greeting.md"])
+    repo.index.commit("v2")
+    return tmp_path
 
 
-def test_keys_returns_all_file_keys():
-    source = make_source({"greeting": PLAIN_TEXT, "farewell": "Goodbye!"})
-    assert set(source.keys()) == {"greeting", "farewell"}
+def test_keys_list_prompt_files_under_path(repo: Path):
+    assert set(GitRepoPrompts(local_path=repo, path="prompts/").keys()) == {"greeting", "chat"}
 
 
-def test_get_prompt_returns_simple_prompt():
-    source = make_source({"greeting": PLAIN_TEXT})
-    prompt = source.get_prompt("greeting")
+def test_get_prompt_reads_and_parses_files_at_ref(repo: Path):
+    head = GitRepoPrompts(local_path=repo, path="prompts")
+    assert head.get_prompt("greeting").content == "Hello again!"
+
+    tagged = GitRepoPrompts(local_path=repo, path="prompts", ref="v1")
+    prompt = tagged.get_prompt("greeting")
     assert isinstance(prompt, SimplePrompt)
-    assert prompt.content == PLAIN_TEXT
-
-
-def test_get_prompt_parses_frontmatter():
-    source = make_source({"fm": FRONTMATTER_TEXT})
-    prompt = source.get_prompt("fm")
-    assert isinstance(prompt, SimplePrompt)
-    assert prompt.content == "Body from git."
+    assert prompt.content == "Hello from git!"
     assert prompt.metadata.model_extra["title"] == "Git Prompt"
+    assert isinstance(tagged.get_prompt("chat"), MessagesPrompt)
 
 
-def test_get_prompt_parses_messages_prompt():
-    source = make_source({"chat": MESSAGES_TEXT})
-    prompt = source.get_prompt("chat")
-    assert isinstance(prompt, MessagesPrompt)
-    assert prompt.messages[0]["role"] == "system"
-    assert prompt.messages[1]["role"] == "user"
-
-
-def test_get_prompt_raises_key_error_for_unknown_key():
-    source = make_source({})
+def test_missing_file_raises_key_error(repo: Path):
     with pytest.raises(KeyError):
-        source.get_prompt("nonexistent")
+        GitRepoPrompts(local_path=repo, path="prompts").get_prompt("nonexistent")
+
+
+def test_requires_url_or_local_path():
+    with pytest.raises(ValueError):
+        GitRepoPrompts()

@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import re
-from typing import Protocol
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
-
-from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
-from pypromptr.registry import PromptLike
+from pypromptr._parsing import prompt_from_content
+from pypromptr.prompts import MessagesPrompt, PromptMetadata, SimplePrompt
 
 
-class LangSmithPromptMetadata(BaseModel):
-    """Metadata for LangSmith-loaded prompts. Accepts any extra fields from the SDK."""
+def _langsmith_client(api_key: str | None, api_url: str | None) -> Any:
+    try:
+        from langsmith import Client
+    except ImportError as e:
+        raise ImportError("Install LangSmith support with: pip install pypromptr[langsmith]") from e
+    return Client(api_key=api_key, api_url=api_url)
 
-    model_config = ConfigDict(extra="allow")
+
+def _not_found_error() -> type[Exception]:
+    from langsmith.utils import LangSmithNotFoundError
+
+    return LangSmithNotFoundError
 
 
 def _langchain_to_mustache(template: str) -> str:
@@ -34,117 +40,58 @@ def _langchain_to_mustache(template: str) -> str:
 def _extract_content(lc_prompt: object) -> str | list[dict[str, str]]:
     """Extract raw content from a LangChain prompt object.
 
-    Returns a string for PromptTemplate / plain text, or a list of
-    {"role": ..., "content": ...} dicts for ChatPromptTemplate.
-    Raises TypeError for unrecognised prompt types.
+    Returns the template string of a PromptTemplate, or a list of
+    {"role": ..., "content": ...} dicts for a ChatPromptTemplate whose messages
+    are system/human/AI/chat messages or message templates with a string
+    template. Raises TypeError for anything else.
     """
-    type_name = type(lc_prompt).__name__
+    from langchain_core.prompts import ChatPromptTemplate, PromptTemplate
 
-    # ChatPromptTemplate — messages-based prompt
-    messages_attr = getattr(lc_prompt, "messages", None)
-    if messages_attr is not None and isinstance(messages_attr, list):
-        result: list[dict[str, str]] = []
-        for msg in messages_attr:
-            role = getattr(msg, "role", None)
-            if role is None:
-                # HumanMessage / AIMessage / SystemMessage pattern
-                class_name = type(msg).__name__.lower()
-                if "human" in class_name or "user" in class_name:
-                    role = "user"
-                elif "ai" in class_name or "assistant" in class_name:
-                    role = "assistant"
-                elif "system" in class_name:
-                    role = "system"
-                else:
-                    role = "user"
-            content_val = getattr(msg, "content", None) or getattr(msg, "prompt", {})
-            if hasattr(content_val, "template"):
-                content_str = str(content_val.template)
-            else:
-                content_str = str(content_val)
-            result.append({"role": str(role), "content": content_str})
-        return result
-
-    # PromptTemplate — string-based
-    template_attr = getattr(lc_prompt, "template", None)
-    if template_attr is not None:
-        return str(template_attr)
-
-    # Fallback: stringify whatever we got
-    return str(lc_prompt)
+    if isinstance(lc_prompt, PromptTemplate):
+        return lc_prompt.template
+    if isinstance(lc_prompt, ChatPromptTemplate):
+        return [_extract_message(m) for m in lc_prompt.messages]
+    raise TypeError(f"Unsupported LangSmith prompt type: {type(lc_prompt).__name__}")
 
 
-class LangSmithAdapter(Protocol):
-    """Port for LangSmith prompt retrieval. Implement to swap out the real client in tests."""
+def _extract_message(message: object) -> dict[str, str]:
+    from langchain_core.messages import AIMessage, ChatMessage, HumanMessage, SystemMessage
+    from langchain_core.prompts import (
+        AIMessagePromptTemplate,
+        ChatMessagePromptTemplate,
+        HumanMessagePromptTemplate,
+        PromptTemplate,
+        SystemMessagePromptTemplate,
+    )
 
-    def pull(self, identifier: str) -> str | list[dict[str, str]]:
-        """Fetch prompt content for identifier.
-
-        Returns a string for simple/template prompts, or a list of
-        {"role", "content"} dicts for chat prompts.
-        Raises KeyError(identifier) if not found.
-        """
-        ...
-
-
-class FakeLangSmithAdapter:
-    """Test double: in-memory dict of identifier → raw content.
-
-    Content may be a plain string (simple/template prompt) or a list of
-    {"role": ..., "content": ...} dicts (chat prompt).
-    """
-
-    def __init__(self, prompts: dict[str, str | list[dict[str, str]]]) -> None:
-        self._prompts = dict(prompts)
-
-    def pull(self, identifier: str) -> str | list[dict[str, str]]:
-        if identifier not in self._prompts:
-            raise KeyError(identifier)
-        return self._prompts[identifier]
-
-
-class LangSmithClientAdapter:
-    """Real adapter using the langsmith SDK. Requires pip install pypromptr[langsmith]."""
-
-    def __init__(
-        self,
-        client: object | None = None,
-        *,
-        api_key: str | None = None,
-        api_url: str | None = None,
-    ) -> None:
-        if client is not None:
-            self._client = client
-        else:
-            try:
-                from langsmith import Client
-            except ImportError as e:
-                raise ImportError(
-                    "Install LangSmith support with: pip install pypromptr[langsmith]"
-                ) from e
-            kwargs: dict[str, str] = {}
-            if api_key is not None:
-                kwargs["api_key"] = api_key
-            if api_url is not None:
-                kwargs["api_url"] = api_url
-            self._client = Client(**kwargs)
-
-    def pull(self, identifier: str) -> str | list[dict[str, str]]:
-        try:
-            lc_prompt = self._client.pull_prompt(identifier)  # type: ignore[attr-defined]
-        except Exception as e:
-            msg = str(e).lower()
-            if "not found" in msg or "404" in msg or "does not exist" in msg:
-                raise KeyError(identifier) from e
-            raise
-        return _extract_content(lc_prompt)
+    roles = {
+        SystemMessage: "system",
+        HumanMessage: "user",
+        AIMessage: "assistant",
+        SystemMessagePromptTemplate: "system",
+        HumanMessagePromptTemplate: "user",
+        AIMessagePromptTemplate: "assistant",
+    }
+    if isinstance(message, (ChatMessage, ChatMessagePromptTemplate)):
+        role = message.role
+    else:
+        role = roles.get(type(message))
+    if role is not None:
+        if isinstance(message, (SystemMessage, HumanMessage, AIMessage, ChatMessage)):
+            if isinstance(message.content, str):
+                return {"role": role, "content": message.content}
+        elif isinstance(message.prompt, PromptTemplate):
+            return {"role": role, "content": message.prompt.template}
+    raise TypeError(f"Unsupported LangSmith chat message: {type(message).__name__}")
 
 
 class LangSmithPrompts:
     """PromptSource that fetches prompts from LangSmith Hub (lazy).
 
     Mapping keys are simple strings; values are LangSmith identifiers in the
-    form ``"owner/repo-name"`` or ``"owner/repo-name:commit-hash"``.
+    form ``"owner/repo-name"`` or ``"owner/repo-name:commit-hash"``. Pass
+    ``client`` to reuse a ``langsmith.Client``; otherwise one is built from
+    ``api_key`` and ``api_url``.
 
     Example::
 
@@ -160,32 +107,27 @@ class LangSmithPrompts:
         self,
         mapping: dict[str, str],
         *,
-        adapter: LangSmithAdapter | None = None,
+        client: Any = None,
         api_key: str | None = None,
         api_url: str | None = None,
     ) -> None:
         self._mapping = dict(mapping)
-        if adapter is not None:
-            self._adapter: LangSmithAdapter = adapter
-        else:
-            self._adapter = LangSmithClientAdapter(api_key=api_key, api_url=api_url)
+        self._client = client if client is not None else _langsmith_client(api_key, api_url)
 
     def keys(self) -> list[str]:
         """Return mapping keys. No API call."""
-        return list(self._mapping.keys())
+        return list(self._mapping)
 
-    def get_prompt(self, key: str) -> PromptLike:
-        """Fetch and parse the prompt for key. Raises KeyError if key not in mapping."""
-        if key not in self._mapping:
-            raise KeyError(key)
+    def get_prompt(self, key: str) -> SimplePrompt | MessagesPrompt:
+        """Pull the prompt mapped to key. Raises KeyError if key is unmapped or LangSmith has no such prompt."""
         identifier = self._mapping[key]
-        raw = self._adapter.pull(identifier)
-
-        metadata = LangSmithPromptMetadata()
-        if isinstance(raw, list):
-            messages = [
-                Message(role=m["role"], content=_langchain_to_mustache(m["content"]))
-                for m in raw
-            ]
-            return MessagesPrompt(metadata=metadata, messages=messages)
-        return SimplePrompt(metadata=metadata, content=_langchain_to_mustache(raw))
+        try:
+            lc_prompt = self._client.pull_prompt(identifier)
+        except _not_found_error() as e:
+            raise KeyError(key) from e
+        content = _extract_content(lc_prompt)
+        if isinstance(content, str):
+            content = _langchain_to_mustache(content)
+        else:
+            content = [{"role": m["role"], "content": _langchain_to_mustache(m["content"])} for m in content]
+        return prompt_from_content(content, PromptMetadata())

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pypromptr._parsing import _MinimalMetadata
-from pypromptr.prompts import SimplePrompt
+from pypromptr._parsing import parse_prompt_text
+from pypromptr.prompts import MessagesPrompt, SimplePrompt
 
 
 def _import_sqlalchemy():
@@ -64,7 +64,7 @@ class SqlPrompts:
             rows = conn.execute(sql, params).fetchall()
         return [row[0] for row in rows]
 
-    def get_prompt(self, key: str) -> SimplePrompt:
+    def get_prompt(self, key: str) -> SimplePrompt | MessagesPrompt:
         """Fetch and parse the prompt for key. Raises KeyError if no row found."""
         _, text = _import_sqlalchemy()
         where_clause = self._build_where_clause()
@@ -91,4 +91,4 @@ class SqlPrompts:
                 meta_dict = {}
         else:
             meta_dict = {}
-        return SimplePrompt(metadata=_MinimalMetadata.model_validate(meta_dict), content=content)
+        return parse_prompt_text(content, metadata=meta_dict)

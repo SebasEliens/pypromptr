@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
-
-from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
-
-if TYPE_CHECKING:
-    pass  # langfuse client type not required at type-check time
+from pypromptr._parsing import prompt_from_content
+from pypromptr.prompts import MessagesPrompt, PromptMetadata, SimplePrompt
 
 
 def _import_langfuse():
@@ -20,10 +16,10 @@ def _import_langfuse():
         raise ImportError("Install LangFuse support with: pip install pypromptr[langfuse]") from e
 
 
-class LangFusePromptMetadata(BaseModel):
-    """Metadata for LangFuse-loaded prompts; config (model, temperature, etc.) and extra."""
+def _not_found_error() -> type[Exception]:
+    from langfuse.api import NotFoundError
 
-    model_config = ConfigDict(extra="allow")
+    return NotFoundError
 
 
 class LangFusePrompts:
@@ -48,7 +44,7 @@ class LangFusePrompts:
                 kwargs["public_key"] = public_key
             if host is not None:
                 kwargs["host"] = host
-            self._client = Langfuse(**kwargs) if kwargs else Langfuse()
+            self._client = Langfuse(**kwargs)
 
     def keys(self) -> list[str]:
         """Return prompt names from LangFuse; no prompt bodies loaded."""
@@ -64,28 +60,7 @@ class LangFusePrompts:
         """Fetch prompt by name from LangFuse and map to pypromptr prompt type."""
         try:
             lf = self._client.get_prompt(key)
-        except Exception as e:
-            if "not found" in str(e).lower() or "404" in str(e):
-                raise KeyError(key) from e
-            raise
-        content = getattr(lf, "prompt", None)
-        config = getattr(lf, "config", None) or {}
-        metadata = LangFusePromptMetadata.model_validate(config)
-
-        if content is None:
-            content = ""
-
-        if isinstance(content, list):
-            messages = [
-                Message(
-                    role=str(m.get("role", "user")),
-                    content=str(m.get("content", "")),
-                )
-                for m in content
-                if isinstance(m, dict)
-            ]
-            if not messages:
-                return SimplePrompt(metadata=metadata, content="")
-            return MessagesPrompt(metadata=metadata, messages=messages)
-
-        return SimplePrompt(metadata=metadata, content=str(content))
+        except _not_found_error() as e:
+            raise KeyError(key) from e
+        metadata = PromptMetadata.model_validate(lf.config or {})
+        return prompt_from_content(lf.prompt, metadata)
