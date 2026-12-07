@@ -142,3 +142,27 @@ def test_metadata_model_validates_merged_metadata():
     ])
     prompt = SqlPrompts(engine=engine, metadata_model=Meta).get_prompt("p")
     assert prompt.metadata == Meta(title="Front", version=3)
+
+
+def test_metadata_from_a_json_column_the_driver_decodes():
+    """Drivers for JSON/JSONB columns (e.g. Postgres) return a dict, not a string; its keys become metadata."""
+    import sqlite3
+
+    sqlite3.register_converter("PYPROMPTR_JSON", json.loads)
+    engine = create_engine(
+        "sqlite:///:memory:", future=True, connect_args={"detect_types": sqlite3.PARSE_DECLTYPES}
+    )
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE prompts (key TEXT, content TEXT, metadata PYPROMPTR_JSON)"))
+        conn.execute(
+            text("INSERT INTO prompts VALUES ('greet', 'Hi', :m)"), {"m": json.dumps({"title": "Greeting"})}
+        )
+    prompt = SqlPrompts(engine=engine).get_prompt("greet")
+    assert prompt.metadata.model_extra["title"] == "Greeting"
+
+
+def test_malformed_metadata_json_raises():
+    """A row whose metadata is not valid JSON is a data error, not empty metadata."""
+    engine = make_engine_with_data([{"key": "bad", "content": "Hi", "metadata": "{not json"}])
+    with pytest.raises(ValueError):
+        SqlPrompts(engine=engine).get_prompt("bad")
