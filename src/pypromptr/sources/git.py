@@ -22,7 +22,8 @@ def _import_git() -> Any:
 class GitRepoPrompts(TextPrompts):
     """Prompts stored as ``<key><extension>`` files under ``path`` at ``ref`` in a Git repository (lazy).
 
-    Give ``local_path`` for an existing checkout, or ``url`` to shallow-clone on first use.
+    Give ``local_path`` for an existing checkout, or ``url`` to clone on first use: a shallow
+    clone when ``ref`` is ``HEAD``, a full clone otherwise so any tag, branch or commit resolves.
     """
 
     def __init__(
@@ -52,7 +53,8 @@ class GitRepoPrompts(TextPrompts):
                 self._repo = git.Repo(str(self._local_path))
             else:
                 tmpdir = tempfile.mkdtemp(prefix="pypromptr-git-")
-                self._repo = git.Repo.clone_from(self._url, tmpdir, depth=1)
+                depth = {"depth": 1} if self._ref == "HEAD" else {}
+                self._repo = git.Repo.clone_from(self._url, tmpdir, **depth)
         try:
             tree = self._repo.commit(self._ref).tree
         except Exception as e:

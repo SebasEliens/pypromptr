@@ -69,7 +69,6 @@ def test_nested_prompts_are_keyed_by_relative_path_and_readable(repo: Path):
     assert source.get_prompt("team/welcome").content == "Welcome to the team!"
 
 
-@pytest.mark.xfail(strict=True, reason="url clones are shallow, so a ref behind the tip cannot be resolved")
 def test_url_source_reads_a_ref_behind_the_tip(repo: Path):
     """Cloning from a URL can read prompts at an older tag, not only at the tip."""
     source = GitRepoPrompts(url=repo.as_uri(), ref="v1", path="prompts")
