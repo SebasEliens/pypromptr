@@ -17,6 +17,7 @@ This project uses [semantic versioning](https://semver.org/).
 - Prompts loaded by `FilePrompts`, `S3Prompts`, `GitRepoPrompts` and `HttpPrompts` ignored template variables on render.
 - The default registry's `aget`/`aget_prompt` ran every source's sync `get_prompt` in a thread, so native async sources (async `CallablePromptSource` entries, `CachedPromptSource`) failed or skipped their async path. Both registries now share one resolver.
 - `GitRepoPrompts` listed prompts in subdirectories by file name but could not read them. Nested prompts are now keyed by their path under `path`, e.g. `team/welcome`.
+- `LangSmithPrompts` turned `{var}` into a placeholder inside literal chat messages (`SystemMessage`, `HumanMessage`, `AIMessage`, `ChatMessage`). Only template messages are converted now; literal text is kept verbatim.
 
 ## [0.1.0] — 2026-06-21
 

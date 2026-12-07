@@ -135,7 +135,6 @@ def test_chat_prompt_with_literal_and_custom_role_messages(lc):
     assert [m["role"] for m in source.get_prompt("chat").messages] == ["system", "assistant", "developer"]
 
 
-@pytest.mark.xfail(strict=True, reason="literal messages are converted as if they were templates")
 def test_literal_messages_keep_their_text_verbatim(lc):
     messages = pytest.importorskip("langchain_core.messages")
     chat = lc.ChatPromptTemplate.from_messages(
