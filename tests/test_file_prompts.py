@@ -100,3 +100,23 @@ def test_file_prompt_with_placeholders_renders_variables(tmp_path: Path):
     registry = PromptRegistry(FilePrompts(tmp_path))
     assert registry.get("greet", name="Ann").content == "Hello Ann"
     assert registry.get("chat", name="Ann").messages[0]["content"] == "You help Ann."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "---\ntitle: [unclosed\n---\nBody",  # YAML syntax error
+        "---\njust a string\n---\nBody",  # YAML that is not a mapping
+    ],
+)
+def test_file_prompts_malformed_frontmatter_raises(tmp_path: Path, text: str):
+    """Broken frontmatter is an error, not silently part of the prompt body."""
+    (tmp_path / "bad.md").write_text(text)
+    with pytest.raises(ValueError, match="frontmatter"):
+        FilePrompts(tmp_path).get_prompt("bad")
+
+
+def test_file_prompts_without_closing_delimiter_is_plain_body(tmp_path: Path):
+    """A file that opens with --- but never closes it has no frontmatter; the whole text is the body."""
+    (tmp_path / "rule.md").write_text("---\nHello")
+    assert FilePrompts(tmp_path).get_prompt("rule").content == "---\nHello"
