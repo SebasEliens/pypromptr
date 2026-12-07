@@ -555,3 +555,28 @@ async def test_async_swr_refresh_evicts_on_key_error():
             return
         await asyncio.sleep(0.01)
     pytest.fail("entry was not evicted after the source dropped the key")
+
+
+class _AsyncKeysOnlySource:
+    """Lists keys only asynchronously, like MongoPrompts given only an async client."""
+
+    def __init__(self) -> None:
+        self.akeys_calls = 0
+
+    def keys(self) -> list[str]:
+        raise TypeError("sync keys() needs a sync client; use akeys()")
+
+    async def akeys(self) -> list[str]:
+        self.akeys_calls += 1
+        return ["a", "b"]
+
+    def get_prompt(self, key: str) -> PromptLike:
+        raise KeyError(key)
+
+
+async def test_akeys_uses_the_wrapped_sources_async_listing_and_caches_it():
+    inner = _AsyncKeysOnlySource()
+    cached = CachedPromptSource(inner, ttl=60)
+    assert await PromptRegistry(cached).akeys() == ["a", "b"]
+    assert await cached.akeys() == ["a", "b"]
+    assert inner.akeys_calls == 1
