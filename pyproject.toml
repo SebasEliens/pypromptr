@@ -31,6 +31,7 @@ dependencies = [
 langfuse = ["langfuse>=2.0"]
 langsmith = ["langsmith>=0.1", "langchain-core>=0.3"]
 http = ["httpx>=0.27"]
+http-async = ["aiohttp>=3.9"]
 s3 = ["boto3>=1.26"]
 git = ["gitpython>=3.1"]
 sql = ["sqlalchemy>=2.0"]
@@ -47,6 +48,7 @@ benchmark = [
     "httpx>=0.27",
 ]
 dev = [
+    "aiohttp>=3.9",
     "boto3>=1.26",
     "gitpython>=3.1",
     "httpx>=0.27",

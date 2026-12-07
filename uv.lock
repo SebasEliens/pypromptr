@@ -1433,6 +1433,9 @@ git = [
 http = [
     { name = "httpx" },
 ]
+http-async = [
+    { name = "aiohttp" },
+]
 langfuse = [
     { name = "langfuse" },
 ]
@@ -1456,6 +1459,7 @@ benchmark = [
     { name = "httpx" },
 ]
 dev = [
+    { name = "aiohttp" },
     { name = "boto3" },
     { name = "gitpython" },
     { name = "httpx" },
@@ -1472,6 +1476,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", marker = "extra == 'http-async'", specifier = ">=3.9" },
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.26" },
     { name = "gitpython", marker = "extra == 'git'", specifier = ">=3.1" },
     { name = "httpx", marker = "extra == 'http'", specifier = ">=0.27" },
@@ -1483,7 +1488,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", marker = "extra == 'sql'", specifier = ">=2.0" },
 ]
-provides-extras = ["langfuse", "langsmith", "http", "s3", "git", "sql", "mongo"]
+provides-extras = ["langfuse", "langsmith", "http", "http-async", "s3", "git", "sql", "mongo"]
 
 [package.metadata.requires-dev]
 benchmark = [
@@ -1491,6 +1496,7 @@ benchmark = [
     { name = "httpx", specifier = ">=0.27" },
 ]
 dev = [
+    { name = "aiohttp", specifier = ">=3.9" },
     { name = "boto3", specifier = ">=1.26" },
     { name = "gitpython", specifier = ">=3.1" },
     { name = "httpx", specifier = ">=0.27" },
