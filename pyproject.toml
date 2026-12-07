@@ -29,7 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 langfuse = ["langfuse>=2.0"]
-langsmith = ["langsmith>=0.1"]
+langsmith = ["langsmith>=0.1", "langchain-core>=0.3"]
 http = ["httpx>=0.27"]
 s3 = ["boto3>=1.26"]
 git = ["gitpython>=3.1"]
