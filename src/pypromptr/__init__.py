@@ -11,12 +11,14 @@ from pypromptr.sources.callable import CallablePromptSource
 from pypromptr.sources.file import FilePromptMetadata, FilePrompts
 from pypromptr.sources.text import InMemoryTextPrompts, TextPrompts
 from pypromptr.registry import (
+    AsyncKeyedPromptSource,
     AsyncPromptSource,
     InMemoryPrompts,
     KeyedPromptSource,
     PromptLike,
     PromptRegistry,
     PromptSource,
+    asource_keys,
     source_keys,
 )
 from pypromptr.cache import CachedPromptSource
@@ -59,6 +61,7 @@ def clear() -> None:
 
 
 __all__ = [
+    "AsyncKeyedPromptSource",
     "AsyncPromptSource",
     "CachedPromptSource",
     "CallablePromptSource",
@@ -76,6 +79,7 @@ __all__ = [
     "RenderedPrompt",
     "SimplePrompt",
     "TextPrompts",
+    "asource_keys",
     "source_keys",
     # default registry
     "aget",

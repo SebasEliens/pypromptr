@@ -20,7 +20,8 @@ class PromptSource(Protocol):
     Other errors (network failures, parse errors, etc.) may propagate freely.
 
     A source can also implement the optional capabilities ``KeyedPromptSource``
-    (``keys()``) and ``AsyncPromptSource`` (``aget_prompt()``).
+    (``keys()``), ``AsyncKeyedPromptSource`` (``akeys()``) and
+    ``AsyncPromptSource`` (``aget_prompt()``).
     """
 
     def get_prompt(self, key: str) -> PromptLike: ...
@@ -48,9 +49,29 @@ class AsyncPromptSource(Protocol):
     async def aget_prompt(self, key: str) -> PromptLike: ...
 
 
+@runtime_checkable
+class AsyncKeyedPromptSource(Protocol):
+    """Optional capability: enumerate keys with native async I/O.
+
+    When present, async key listing awaits it instead of running keys() in a
+    thread. Read keys through ``asource_keys()``.
+    """
+
+    async def akeys(self) -> list[str]: ...
+
+
 def source_keys(source: PromptSource) -> list[str]:
     """Return source's keys, or [] when it cannot enumerate them."""
     return list(source.keys()) if isinstance(source, KeyedPromptSource) else []
+
+
+async def asource_keys(source: PromptSource) -> list[str]:
+    """Async source_keys: await native akeys(), else run keys() in a thread, else []."""
+    if isinstance(source, AsyncKeyedPromptSource):
+        return list(await source.akeys())
+    if isinstance(source, KeyedPromptSource):
+        return await asyncio.to_thread(source_keys, source)
+    return []
 
 
 class InMemoryPrompts:
@@ -117,6 +138,16 @@ class PromptRegistry:
         """
         if self._keys is None:
             self._keys = sorted(set().union(*(source_keys(s) for s in self._sources)))
+        return list(self._keys)
+
+    async def akeys(self) -> list[str]:
+        """Async keys(): lists sources concurrently without blocking the event loop.
+
+        Shares keys()'s cache: whichever runs first fills it.
+        """
+        if self._keys is None:
+            per_source = await asyncio.gather(*(asource_keys(s) for s in self._sources))
+            self._keys = sorted(set().union(*per_source))
         return list(self._keys)
 
     def __add__(self, other: PromptRegistry) -> PromptRegistry:

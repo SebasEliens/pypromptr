@@ -1,6 +1,8 @@
 """Tests for PromptRegistry and InMemoryPrompts. User-perspective: get prompts by key."""
 
 import asyncio
+import time
+
 import pytest
 from pydantic import BaseModel
 
@@ -10,6 +12,7 @@ from pypromptr import (
     PromptRegistry,
     RenderedPrompt,
     SimplePrompt,
+    TextPrompts,
 )
 
 
@@ -327,3 +330,94 @@ def test_async_prompt_source_marks_native_async_sources():
     assert isinstance(NativeAsync(), AsyncPromptSource)
     assert not isinstance(InMemoryPrompts({}), AsyncPromptSource)
     assert asyncio.run(PromptRegistry(NativeAsync()).aget_prompt("k")).content == "async"
+
+
+# --- async key listing and the event loop ---
+
+
+class SlowSource:
+    """Sync source whose keys() and get_prompt() block like remote I/O."""
+
+    def keys(self) -> list[str]:
+        time.sleep(0.2)
+        return ["slow"]
+
+    def get_prompt(self, key: str) -> PromptLike:
+        time.sleep(0.2)
+        return SimplePrompt(metadata=MinimalMetadata(), content="slow")
+
+
+class SlowText(TextPrompts):
+    """TextPrompts whose keys() and read() block like remote I/O."""
+
+    def keys(self) -> list[str]:
+        time.sleep(0.2)
+        return ["slow"]
+
+    def read(self, key: str) -> str:
+        time.sleep(0.2)
+        return "slow"
+
+
+async def ticks_while(awaitable):
+    """Await awaitable while a ticker runs on the same loop; return its result and the tick count."""
+    ticks = 0
+    done = asyncio.Event()
+
+    async def ticker():
+        nonlocal ticks
+        while not done.is_set():
+            await asyncio.sleep(0.005)
+            ticks += 1
+
+    task = asyncio.create_task(ticker())
+    result = await awaitable
+    done.set()
+    await task
+    return result, ticks
+
+
+@pytest.mark.parametrize("source", [SlowSource(), SlowText()], ids=["plain", "text"])
+async def test_async_calls_do_not_block_the_loop_on_sync_sources(source):
+    """Blocking keys()/get_prompt() run off the loop: a concurrent coroutine keeps ticking."""
+    keys, ticks = await ticks_while(PromptRegistry(source).akeys())
+    assert keys == ["slow"]
+    assert ticks >= 10
+    prompt, ticks = await ticks_while(PromptRegistry(source).aget_prompt("slow"))
+    assert prompt.content == "slow"
+    assert ticks >= 10
+
+
+async def test_akeys_awaits_native_akeys():
+    from pypromptr import AsyncKeyedPromptSource
+
+    class NativeKeys:
+        def keys(self) -> list[str]:
+            raise AssertionError("sync keys must not run")
+
+        async def akeys(self) -> list[str]:
+            return ["b", "a"]
+
+        def get_prompt(self, key: str) -> PromptLike:
+            raise KeyError(key)
+
+    assert isinstance(NativeKeys(), AsyncKeyedPromptSource)
+    other = InMemoryPrompts({"c": SimplePrompt(metadata=MinimalMetadata(), content="")})
+    assert await PromptRegistry(NativeKeys(), other).akeys() == ["a", "b", "c"]
+
+
+async def test_akeys_skips_keyless_sources():
+    class Keyless:
+        def get_prompt(self, key: str) -> PromptLike:
+            raise KeyError(key)
+
+    assert await PromptRegistry(Keyless()).akeys() == []
+
+
+async def test_akeys_and_keys_share_one_cache():
+    source = _CountingKeysSource(["a"])
+    registry = PromptRegistry(source)
+    assert await registry.akeys() == ["a"]
+    assert registry.keys() == ["a"]
+    assert await registry.akeys() == ["a"]
+    assert source.keys_calls == 1

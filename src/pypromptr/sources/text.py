@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from abc import ABC, abstractmethod
 
 from pydantic import BaseModel
@@ -18,6 +19,10 @@ class TextPrompts(ABC):
     ``KeyError(key)``. ``get_prompt`` parses that text: optional YAML
     frontmatter becomes metadata (validated by ``metadata_model``), and
     ``## system`` / ``## user`` / ``## assistant`` sections become messages.
+
+    ``aget_prompt`` parses the text from ``aread(key)``, which runs ``read`` in
+    a thread by default. A store with an async client overrides ``aread``
+    (and ``akeys()`` if listing does I/O) to fetch natively on the event loop.
     """
 
     def __init__(self, *, metadata_model: type[BaseModel] | None = None) -> None:
@@ -29,8 +34,14 @@ class TextPrompts(ABC):
     @abstractmethod
     def read(self, key: str) -> str: ...
 
+    async def aread(self, key: str) -> str:
+        return await asyncio.to_thread(self.read, key)
+
     def get_prompt(self, key: str) -> SimplePrompt | MessagesPrompt:
         return parse_prompt_text(self.read(key), self._metadata_model)
+
+    async def aget_prompt(self, key: str) -> SimplePrompt | MessagesPrompt:
+        return parse_prompt_text(await self.aread(key), self._metadata_model)
 
 
 class InMemoryTextPrompts(TextPrompts):

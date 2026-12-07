@@ -55,3 +55,25 @@ def test_unknown_key_raises_key_error():
 def test_renders_through_registry():
     registry = PromptRegistry(InMemoryTextPrompts({"fm": FRONTMATTER_TEXT}))
     assert registry.get("fm", name="Ann").content == "Hello Ann!"
+
+
+async def test_aget_prompt_parses_like_get_prompt():
+    source = InMemoryTextPrompts({"fm": FRONTMATTER_TEXT, "chat": MESSAGES_TEXT})
+    assert await source.aget_prompt("fm") == source.get_prompt("fm")
+    assert await source.aget_prompt("chat") == source.get_prompt("chat")
+    with pytest.raises(KeyError):
+        await source.aget_prompt("missing")
+
+
+async def test_overridden_aread_is_the_async_path():
+    """A store built on an async client overrides aread; aget_prompt never calls read."""
+
+    class AsyncStore(InMemoryTextPrompts):
+        def read(self, key: str) -> str:
+            raise AssertionError("sync read must not run")
+
+        async def aread(self, key: str) -> str:
+            return self._texts[key]
+
+    registry = PromptRegistry(AsyncStore({"fm": FRONTMATTER_TEXT}))
+    assert (await registry.aget("fm", name="Ann")).content == "Hello Ann!"
