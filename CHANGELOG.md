@@ -1,38 +1,27 @@
 # Changelog
 
-All notable changes to this project will be documented here.
+All notable changes to this project are documented here.
 
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0] - Unreleased
 
-### Added
-- `MongoPrompts` source (`pip install pypromptr[mongo]`): one prompt per document in a MongoDB collection, with configurable field names, an optional metadata sub-document and an equality filter.
-- `SqlPrompts(metadata_model=...)` validates each prompt's merged frontmatter and metadata-column values with a Pydantic model, like the other sources.
+First release.
 
-### Changed
-- `SimplePrompt` and `MessagesPrompt` now substitute `{{name}}` placeholders on `render(**kwargs)`. `SimplePromptTemplate` and `MessagesPromptTemplate` are removed; use the plain types.
+### Registries
+- `PromptRegistry(*sources)` tries its sources in order and returns the first match. `get_prompt(key)` returns the prompt, and `get(key, **variables)` returns it rendered. `keys()` lists the keys of every source. `registry + other` combines two registries. `validate_at_init=True` fetches every key at construction.
+- `aget_prompt` and `aget` await sources that implement `aget_prompt` and run other sources in a thread pool.
+- A module-level default registry: `register_prompt`, `register_prompt_source`, `get_prompt`, `get`, `aget_prompt`, `aget` and `clear`. The last registered source has the highest priority, and `register_prompt` overrides every source.
 
-### Fixed
-- `SqlPrompts` dropped metadata when the driver returned a JSON/JSONB column as a dict, and silently replaced malformed metadata JSON with empty metadata; it now uses the dict and raises `ValueError` on invalid JSON.
-- Prompts loaded by `FilePrompts`, `S3Prompts`, `GitRepoPrompts` and `HttpPrompts` ignored template variables on render.
-- The default registry's `aget`/`aget_prompt` ran every source's sync `get_prompt` in a thread, so native async sources (async `CallablePromptSource` entries, `CachedPromptSource`) failed or skipped their async path. Both registries now share one resolver.
-- `GitRepoPrompts` listed prompts in subdirectories by file name but could not read them. Nested prompts are now keyed by their path under `path`, e.g. `team/welcome`.
-- `LangSmithPrompts` turned `{var}` into a placeholder inside literal chat messages (`SystemMessage`, `HumanMessage`, `AIMessage`, `ChatMessage`). Only template messages are converted now; literal text is kept verbatim.
+### Prompts
+- `SimplePrompt` (one block of text) and `MessagesPrompt` (a list of `{"role", "content"}` messages). `render(**variables)` replaces `{{name}}` placeholders and returns a `RenderedPrompt`.
+- Metadata is any Pydantic model. It defaults to `PromptMetadata`, which accepts any keys. A plain dict becomes a `PromptMetadata`.
+- One text format for all text-based sources: optional YAML frontmatter becomes metadata, and `## system`, `## user` and `## assistant` headings make a `MessagesPrompt`. Malformed frontmatter raises `ValueError`. A `metadata_model` validates metadata.
 
-## [0.1.0] — 2026-06-21
-
-### Added
-- `PromptRegistry` — single entry point; accepts multiple sources tried in order (first wins), with `+` for combining registries.
-- `InMemoryPrompts` — dict-backed source; no I/O.
-- `FilePrompts` — directory of markdown files; keys from filenames; lazy load on `get_prompt(key)`.
-- `FilePromptsConfig` — configurable extension, parsing strategy, and message delimiters.
-- Prompt types: `SimplePrompt`, `SimplePromptTemplate`, `MessagesPrompt`, `MessagesPromptTemplate`, `RenderedPrompt`, `Message`.
-- Optional LangFuse source via `pip install pypromptr[langfuse]`.
-- `PromptSource` protocol and `PromptLike` type alias exported for custom backend authors.
-- `PromptRegistry.aget_prompt(key)` and `PromptRegistry.aget(key, **kwargs)` — async versions of `get_prompt`/`get`; blocking source I/O runs in a thread pool via `asyncio.to_thread`.
-- Module-level default registry: `register_prompt`, `register_prompt_source`, `get_prompt`, `get`, `aget_prompt`, `aget`, `clear`.
-
-### Fixed
-- `FilePrompts.get_prompt()` had a TOCTOU race (existence check then read); replaced with direct `read_text()` converting `FileNotFoundError` to `KeyError`.
+### Sources
+- Built in: `InMemoryPrompts`, `InMemoryTextPrompts`, `FilePrompts` and `CallablePromptSource` (sync or async functions).
+- Optional extras: `S3Prompts` (`s3`), `GitRepoPrompts` (`git`), `HttpPrompts` (`http`), `SqlPrompts` (`sql`), `MongoPrompts` (`mongo`), `LangFusePrompts` (`langfuse`) and `LangSmithPrompts` (`langsmith`).
+- `SqlPrompts` and `MongoPrompts` read metadata from their own column or field, which overrides frontmatter. `SqlPrompts` accepts JSON text or a JSON column that the driver decodes, and raises `ValueError` for invalid JSON.
+- `TextPrompts`, a base class for any store that keeps one text document per key, and the `PromptSource`, `KeyedPromptSource` and `AsyncPromptSource` protocols for custom sources.
+- `CachedPromptSource` caches any source with a TTL or a stale-while-revalidate strategy. It runs one fetch per key at a time and never caches errors.

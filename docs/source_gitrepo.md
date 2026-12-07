@@ -1,66 +1,46 @@
-# Design: GitRepoPrompts
+# GitRepoPrompts reference
 
-## Motivation
+`GitRepoPrompts` reads prompt files from a Git repository at a branch, tag or commit. Each file is parsed in the [prompt format](../README.md#prompt-format).
 
-Teams that version-control prompts alongside code want to load them directly from a Git repository — a specific branch, tag, or commit — without cloning manually. This enables:
-
-- Pinning prompts to a release tag (`v1.2.0`) for reproducibility
-- Loading prompts from a shared monorepo without checking it out locally
-- Staging environments that always pull from `main`, production that pins to a tag
-
-## Optional dependency
+## Install
 
 ```bash
-pip install pypromptr[git]
-# adds: gitpython
+pip install "pypromptr[git]"   # adds GitPython; needs the git executable
 ```
 
-## Interface
+## Constructor
 
 ```python
-from pypromptr.git_source import GitRepoPrompts
+from pypromptr.sources.git import GitRepoPrompts
 
-# Remote repo, pin to tag
 source = GitRepoPrompts(
-    url="https://github.com/org/prompts-repo.git",
-    ref="v1.2.0",          # branch, tag, or commit SHA; default: HEAD of default branch
-    path="prompts/",        # subdirectory within the repo; default: repo root
-    extension=".md",        # file extension to scan; default: ".md"
+    "https://github.com/org/prompts.git",  # url: clone on first use
+    ref="HEAD",            # branch, tag or commit SHA
+    path="prompts",        # directory inside the repository; "" is the root
+    extension=".md",       # files with this suffix are prompts
+    local_path=None,       # an existing checkout to read instead of cloning url
+    metadata_model=None,   # Pydantic model that validates frontmatter
 )
-
-# Already-cloned local repo
-source = GitRepoPrompts(local_path="/path/to/repo", ref="main", path="prompts/")
 ```
 
-## Behaviour
+Give `url`, `local_path`, or both. When `local_path` is set, the source reads that checkout and never clones. Otherwise the first `keys()` or `get_prompt()` call makes a shallow clone (depth 1) of the default branch into a temporary directory. The source keeps that clone for its lifetime and does not fetch again.
 
-### `keys() -> list[str]`
-Lists files matching `extension` under `path` at the given `ref`. Returns filenames stripped of extension. Clones (shallow, `--depth 1`) or fetches on first call and caches the working tree for the process lifetime.
+A shallow clone holds only the tip of the default branch. With `url`, `ref` must therefore name that commit, for example `HEAD`, the default branch, or a tag on its tip. To read an older tag, another branch, or an older commit, clone the repository yourself and pass `local_path`.
 
-### `get_prompt(key: str) -> PromptLike`
-Reads the file `{path}/{key}{extension}` from the cached working tree. Parses the same way as `FilePrompts` (frontmatter + body). Raises `KeyError(key)` if the file does not exist at that ref.
+Private repositories use your usual Git credentials: an SSH URL, a credential helper, or a token in the URL.
 
-## Caching
+## Behavior
 
-- Clone/fetch is done once per `(url, ref)` pair per process, into a temp directory.
-- For mutable refs (branches like `main`), the cache may be stale between process restarts — acceptable for most use cases. Document this clearly.
-- For immutable refs (tags, commit SHAs), the cache is always valid.
-
-## Notes
-
-- Shallow clone (`--depth 1`) keeps init fast for large repos.
-- Private repos require credentials: support `url` with embedded token (`https://token@github.com/...`) or SSH via the user's existing git config.
-- Does **not** implement a file-watcher; prompt updates require process restart.
-- `keys()` is supported (shallow clone makes it cheap enough).
+- `keys()` lists every file under `path` at `ref` whose name ends with `extension`. A file in a subdirectory gets a key with its relative path, for example `team/welcome` for `prompts/team/welcome.md`.
+- `get_prompt(key)` reads `<path>/<key><extension>` at `ref`. It raises `KeyError(key)` when the file does not exist.
+- A `ref` that does not resolve raises `ValueError`.
 
 ## Example
 
 ```python
 from pypromptr import PromptRegistry
-from pypromptr.git_source import GitRepoPrompts
+from pypromptr.sources.git import GitRepoPrompts
 
-registry = PromptRegistry(
-    GitRepoPrompts("https://github.com/org/prompts.git", ref="v2.0.0", path="prompts/"),
-)
-rendered = registry.get("system-prompt", role="assistant")
+registry = PromptRegistry(GitRepoPrompts(local_path="/srv/prompts", ref="v2.0.0", path="prompts"))
+rendered = registry.get("welcome", name="Alice")
 ```

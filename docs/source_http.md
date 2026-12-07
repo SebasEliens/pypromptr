@@ -1,74 +1,58 @@
-# Design: HttpPrompts
+# HttpPrompts reference
 
-## Motivation
+`HttpPrompts` fetches each prompt from its own HTTP endpoint. The response body is parsed in the [prompt format](../README.md#prompt-format).
 
-Some prompts live behind HTTP endpoints — an internal API, a CDN-hosted file, a versioned URL. `HttpPrompts` maps keys to pre-configured HTTP requests, so each prompt is fetched from its own endpoint on demand.
-
-This mirrors `InMemoryPrompts` in structure: a dict of `key -> request config`, resolved lazily on `get_prompt(key)`.
-
-## Optional dependency
+## Install
 
 ```bash
-pip install pypromptr[http]
-# adds: httpx
+pip install "pypromptr[http]"   # adds httpx
 ```
 
-## Interface
+## Constructor
 
 ```python
-from pypromptr.http_source import HttpPrompt, HttpPrompts
+from pypromptr.sources.http import HttpPrompt, HttpPrompts
 
-source = HttpPrompts({
-    "system-prompt": HttpPrompt("https://prompts.internal/system"),
-    "welcome":        HttpPrompt("https://prompts.internal/welcome",
-                                 headers={"X-Version": "2"}),
-    "legal-notice":   HttpPrompt("https://cdn.example.com/prompts/legal.md"),
-})
+source = HttpPrompts(
+    {
+        "system": HttpPrompt("https://prompts.internal/system"),
+        "welcome": HttpPrompt("https://prompts.internal/welcome", headers={"X-Version": "2"}),
+    },
+    client=None,          # an httpx.Client to reuse; default: a new httpx.Client()
+    metadata_model=None,  # Pydantic model that validates frontmatter
+)
 ```
 
-### `HttpPrompt`
+`HttpPrompt` describes one request:
 
-```python
-@dataclass
-class HttpPrompt:
-    url: str
-    method: str = "GET"
-    headers: dict[str, str] = field(default_factory=dict)
-    timeout: float = 5.0
-```
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `url` | required | The URL to request. |
+| `method` | `"GET"` | The HTTP method. |
+| `headers` | `{}` | Request headers, for example `Authorization`. |
+| `timeout` | `5.0` | Timeout in seconds. |
 
-No `base_url`, no path templates — each prompt is a fully-specified request.
+Each key has its own fully specified request. There is no base URL and no URL template, so the source never requests a URL you did not list.
 
-## Behaviour
+## Behavior
 
-### `keys() -> list[str]`
-Returns the dict keys. No I/O.
-
-### `get_prompt(key: str) -> PromptLike`
-Raises `KeyError(key)` immediately if `key` is not in the mapping (no HTTP call made). Otherwise executes the configured request and parses the response body as a prompt (same frontmatter + body parsing as `FilePrompts`). Non-2xx responses raise an `httpx` error and propagate.
-
-## Notes
-
-- **Explicit over dynamic** — each prompt endpoint is declared upfront. There is no URL template or base URL. This makes the source self-documenting and avoids surprising requests to unexpected URLs.
-- `keys()` is supported and free — just the mapping keys, no network call.
-- No caching — each `get_prompt` is a live HTTP call. Add a caching layer at the application level if needed.
-- Sync only; `aget_prompt` on the registry wraps the call in `asyncio.to_thread`.
+- `keys()` returns the mapping's keys. It makes no request.
+- `get_prompt(key)` raises `KeyError(key)` for a key that is not in the mapping, without a request. Otherwise it sends the request. A `404` response raises `KeyError(key)`. Any other error status raises `httpx.HTTPStatusError`.
+- Every `get_prompt` call sends a request. Wrap the source in `CachedPromptSource` to cache responses.
 
 ## Example
 
 ```python
-from pypromptr import PromptRegistry
-from pypromptr.http_source import HttpPrompt, HttpPrompts
+from pypromptr import CachedPromptSource, PromptRegistry
+from pypromptr.sources.http import HttpPrompt, HttpPrompts
 
+auth = {"Authorization": "Bearer <token>"}
 registry = PromptRegistry(
-    HttpPrompts({
-        "system":  HttpPrompt("https://prompts.internal/v2/system",
-                              headers={"Authorization": f"Bearer {token}"}),
-        "welcome": HttpPrompt("https://prompts.internal/v2/welcome",
-                              headers={"Authorization": f"Bearer {token}"}),
-    }),
-    InMemoryPrompts(defaults),   # fallback for keys not in the HTTP source
+    CachedPromptSource(
+        HttpPrompts({"welcome": HttpPrompt("https://prompts.internal/v2/welcome", headers=auth)}),
+        ttl=60,
+        strategy="swr",
+    )
 )
-
-rendered = registry.get("welcome", user="Alice")
+rendered = registry.get("welcome", name="Alice")
 ```
