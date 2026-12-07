@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from pypromptr.prompts import (
     MessagesPrompt,
+    PromptMetadata,
     RenderedPrompt,
     SimplePrompt,
 )
@@ -52,3 +53,12 @@ def test_messages_prompt_render_substitutes_variables():
     )
     result = prompt.render(name="Alice")
     assert result.messages == [{"role": "user", "content": "Hello, Alice"}]
+
+
+def test_metadata_is_optional_and_accepts_a_dict():
+    """I can omit metadata or pass a plain dict; either way the prompt has usable PromptMetadata."""
+    assert SimplePrompt(content="Hi").metadata == PromptMetadata()
+    prompt = SimplePrompt(content="Hi", metadata={"title": "Greeting"})
+    assert prompt.metadata.title == "Greeting"
+    assert prompt.render().metadata.title == "Greeting"
+    assert MessagesPrompt(messages=[], metadata={"v": 2}).metadata.v == 2
