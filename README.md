@@ -74,6 +74,7 @@ combined = app_prompts + lib_prompts
 | **S3Prompts**, **GitRepoPrompts**, **HttpPrompts** | Optional extras (`s3`, `git`, `http`): the same text format from a bucket, a Git ref, or HTTP endpoints. |
 | **TextPrompts** | Base of the four text sources above. Subclass it and implement `keys()` and `read(key) -> str` (raise `KeyError(key)` when missing) to load text from any other store; parsing is shared. `InMemoryTextPrompts(dict)` holds raw text in memory. |
 | **CallablePromptSource** | Dict of callables invoked on demand — wrap any custom fetch logic. |
+| **MongoPrompts** | Optional (`mongo`): one document per prompt in a MongoDB collection, with an optional `metadata` sub-document and an equality filter. See [Optional: MongoDB](#optional-mongodb). |
 | **LangFusePrompts** | Optional: `pip install pypromptr[langfuse]`, then `from pypromptr.sources.langfuse import LangFusePrompts`. |
 
 ### CallablePromptSource
@@ -200,6 +201,24 @@ rendered = registry.get("my-prompt-name", **variables)
 
 Configure env vars or pass a custom client for alternatives (LangSmith, Helicone, generic HTTP).
 
+## Optional: MongoDB
+
+```bash
+pip install pypromptr[mongo]
+```
+
+Each prompt is a document `{"key": ..., "content": ..., "metadata": {...}}`. `content` uses the markdown prompt format, so `## role` sections become messages. Field, database and collection names are configurable; `where` filters on extra fields such as an environment:
+
+```python
+from pypromptr import PromptRegistry
+from pypromptr.sources.mongo import MongoPrompts
+
+registry = PromptRegistry(MongoPrompts("mongodb://localhost/app", where={"env": "prod"}))
+rendered = registry.get("welcome", name="Ann")
+```
+
+Pass `client=` to reuse an existing `MongoClient`. See [docs/source_mongo.md](docs/source_mongo.md).
+
 ## Public API
 
 **From `pypromptr`:**
@@ -210,6 +229,9 @@ Configure env vars or pass a custom client for alternatives (LangSmith, Helicone
 
 **Optional (requires `pypromptr[langfuse]`):**
 - `from pypromptr.sources.langfuse import LangFusePrompts`
+
+**Optional (requires `pypromptr[mongo]`):**
+- `from pypromptr.sources.mongo import MongoPrompts`
 
 Use `PromptRegistry(*sources)` with any `PromptSource` (implement `keys()` and `get_prompt(key)`). There is no separate `from_mapping` or `load_source`; use `InMemoryPrompts(mapping)` or `FilePrompts(path)` and pass them to `PromptRegistry`.
 
