@@ -54,3 +54,17 @@ def test_missing_file_raises_key_error(repo: Path):
 def test_requires_url_or_local_path():
     with pytest.raises(ValueError):
         GitRepoPrompts()
+
+
+@pytest.mark.xfail(strict=True, reason="keys() lists nested files by basename; read() needs the relative path")
+def test_nested_prompts_are_keyed_by_relative_path_and_readable(repo: Path):
+    git_repo = git.Repo(repo)
+    team = repo / "prompts" / "team"
+    team.mkdir()
+    (team / "welcome.md").write_text("Welcome to the team!")
+    git_repo.index.add(["prompts/team/welcome.md"])
+    git_repo.index.commit("nested")
+
+    source = GitRepoPrompts(local_path=repo, path="prompts")
+    assert set(source.keys()) == {"greeting", "chat", "team/welcome"}
+    assert source.get_prompt("team/welcome").content == "Welcome to the team!"
