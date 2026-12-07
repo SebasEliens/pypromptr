@@ -67,3 +67,9 @@ def test_nested_prompts_are_keyed_by_relative_path_and_readable(repo: Path):
     source = GitRepoPrompts(local_path=repo, path="prompts")
     assert set(source.keys()) == {"greeting", "chat", "team/welcome"}
     assert source.get_prompt("team/welcome").content == "Welcome to the team!"
+
+
+def test_url_source_reads_a_ref_behind_the_tip(repo: Path):
+    """Cloning from a URL can read prompts at an older tag, not only at the tip."""
+    source = GitRepoPrompts(url=repo.as_uri(), ref="v1", path="prompts")
+    assert source.get_prompt("greeting").content == "Hello from git!"

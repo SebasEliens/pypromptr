@@ -23,9 +23,9 @@ source = GitRepoPrompts(
 )
 ```
 
-Give `url`, `local_path`, or both. When `local_path` is set, the source reads that checkout and never clones. Otherwise the first `keys()` or `get_prompt()` call makes a shallow clone (depth 1) of the default branch into a temporary directory. The source keeps that clone for its lifetime and does not fetch again.
+Give `url`, `local_path`, or both. When `local_path` is set, the source reads that checkout and never clones. Otherwise the first `keys()` or `get_prompt()` call clones `url` into a temporary directory: a shallow clone (depth 1) when `ref` is `HEAD`, and a full clone for any other `ref`. The source keeps that clone for its lifetime and does not fetch again.
 
-A shallow clone holds only the tip of the default branch. With `url`, `ref` must therefore name that commit, for example `HEAD`, the default branch, or a tag on its tip. To read an older tag, another branch, or an older commit, clone the repository yourself and pass `local_path`.
+So with `url`, `ref` can name any tag, branch or commit. Keep the default `HEAD` for the cheapest clone of a large repository.
 
 Private repositories use your usual Git credentials: an SSH URL, a credential helper, or a token in the URL.
 
