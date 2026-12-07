@@ -127,3 +127,19 @@ def test_get_prompt_respects_where_filter():
     # 'p2' is staging, not visible through this source
     with pytest.raises(KeyError):
         source.get_prompt("p2")
+
+
+@pytest.mark.xfail(strict=True, reason="SqlPrompts has no metadata_model argument")
+def test_metadata_model_validates_merged_metadata():
+    from pydantic import BaseModel, ConfigDict
+
+    class Meta(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        title: str
+        version: int
+
+    engine = make_engine_with_data([
+        {"key": "p", "content": "---\ntitle: Front\n---\nHi", "metadata": json.dumps({"version": "3"})},
+    ])
+    prompt = SqlPrompts(engine=engine, metadata_model=Meta).get_prompt("p")
+    assert prompt.metadata == Meta(title="Front", version=3)
