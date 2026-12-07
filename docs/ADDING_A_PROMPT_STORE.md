@@ -60,6 +60,7 @@ If your store keeps metadata in its own field rather than in frontmatter (as `Sq
 - **InMemoryPrompts** — dict of key → prompt; no I/O.
 - **FilePrompts**, **S3Prompts**, **GitRepoPrompts**, **HttpPrompts** — `TextPrompts` over a directory, a bucket, a Git ref, or HTTP endpoints.
 - **InMemoryTextPrompts** — `TextPrompts` over a dict of key → raw text; handy in tests.
+- **SqlPrompts**, **MongoPrompts** — optional extras (`sql`, `mongo`); one row or document per key, metadata in its own column or field.
 - **LangFusePrompts** — optional extra; `pip install pypromptr[langfuse]`. See below.
 
 ## LangFuse (optional)
