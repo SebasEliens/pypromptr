@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from pypromptr import PromptRegistry
 from pypromptr.sources.langfuse import LangFusePrompts
 from pypromptr.prompts import MessagesPrompt, SimplePrompt
@@ -56,6 +58,21 @@ def test_langfuse_prompts_as_registry_source():
     assert prompt.content == "Hello"
     rendered = registry.get("greeting")
     assert rendered.content == "Hello"
+
+
+def test_langfuse_not_found_raises_key_error_and_other_errors_propagate():
+    """Only LangFuse's own NotFoundError means a missing key; a 404 from elsewhere is a real failure."""
+    api = pytest.importorskip("langfuse.api")
+    mock_client = MagicMock()
+    source = LangFusePrompts(client=mock_client)
+
+    mock_client.get_prompt.side_effect = api.NotFoundError("no such prompt")
+    with pytest.raises(KeyError):
+        source.get_prompt("missing")
+
+    mock_client.get_prompt.side_effect = RuntimeError("404 Not Found from proxy")
+    with pytest.raises(RuntimeError):
+        source.get_prompt("missing")
 
 
 def test_langfuse_chat_prompt_maps_to_messages_prompt_with_config_metadata():

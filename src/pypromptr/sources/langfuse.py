@@ -16,6 +16,12 @@ def _import_langfuse():
         raise ImportError("Install LangFuse support with: pip install pypromptr[langfuse]") from e
 
 
+def _not_found_error() -> type[Exception]:
+    from langfuse.api import NotFoundError
+
+    return NotFoundError
+
+
 class LangFusePrompts:
     """PromptSource that lists and fetches prompts from LangFuse (lazy)."""
 
@@ -54,9 +60,7 @@ class LangFusePrompts:
         """Fetch prompt by name from LangFuse and map to pypromptr prompt type."""
         try:
             lf = self._client.get_prompt(key)
-        except Exception as e:
-            if "not found" in str(e).lower() or "404" in str(e):
-                raise KeyError(key) from e
-            raise
+        except _not_found_error() as e:
+            raise KeyError(key) from e
         metadata = PromptMetadata.model_validate(lf.config or {})
         return prompt_from_content(lf.prompt, metadata)

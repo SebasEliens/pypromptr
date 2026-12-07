@@ -17,6 +17,12 @@ def _langsmith_client(api_key: str | None, api_url: str | None) -> Any:
     return Client(api_key=api_key, api_url=api_url)
 
 
+def _not_found_error() -> type[Exception]:
+    from langsmith.utils import LangSmithNotFoundError
+
+    return LangSmithNotFoundError
+
+
 def _langchain_to_mustache(template: str) -> str:
     """Convert LangChain {var} syntax to pypromptr {{var}} syntax.
 
@@ -110,11 +116,8 @@ class LangSmithPrompts:
         identifier = self._mapping[key]
         try:
             lc_prompt = self._client.pull_prompt(identifier)
-        except Exception as e:
-            msg = str(e).lower()
-            if "not found" in msg or "404" in msg or "does not exist" in msg:
-                raise KeyError(key) from e
-            raise
+        except _not_found_error() as e:
+            raise KeyError(key) from e
         content = _extract_content(lc_prompt)
         if isinstance(content, str):
             content = _langchain_to_mustache(content)

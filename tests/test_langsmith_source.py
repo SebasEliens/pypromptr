@@ -71,6 +71,28 @@ def test_unmapped_key_raises_key_error():
     assert client.pulled == []
 
 
+def test_langsmith_not_found_raises_key_error_and_other_errors_propagate():
+    """Only LangSmith's own not-found error means a missing key; a 404 from elsewhere is a real failure."""
+    utils = pytest.importorskip("langsmith.utils")
+
+    class RaisingClient:
+        error: Exception
+
+        def pull_prompt(self, identifier):
+            raise self.error
+
+    client = RaisingClient()
+    source = LangSmithPrompts({"welcome": "myorg/welcome"}, client=client)
+
+    client.error = utils.LangSmithNotFoundError("Resource not found")
+    with pytest.raises(KeyError):
+        source.get_prompt("welcome")
+
+    client.error = RuntimeError("404 Not Found from proxy")
+    with pytest.raises(RuntimeError):
+        source.get_prompt("welcome")
+
+
 def test_prompt_template_becomes_simple_prompt(lc):
     client = FakeClient({"myorg/welcome": lc.PromptTemplate.from_template("Hello {name}!")})
     source = LangSmithPrompts({"welcome": "myorg/welcome"}, client=client)
