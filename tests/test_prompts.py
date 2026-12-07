@@ -1,7 +1,6 @@
 """Tests for prompt types. User-perspective: create prompts and render them."""
 
-import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from pypromptr.prompts import (
     MessagesPrompt,

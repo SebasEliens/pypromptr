@@ -2,7 +2,7 @@
 from __future__ import annotations
 import asyncio
 from collections.abc import Iterable
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pypromptr.prompts import MessagesPrompt, RenderedPrompt, SimplePrompt
 
@@ -12,30 +12,45 @@ PromptLike = SimplePrompt | MessagesPrompt
 class PromptSource(Protocol):
     """Protocol for prompt backends. Only get_prompt is required.
 
-    KeyError contract
-    -----------------
     get_prompt must raise ``KeyError(key)`` when the key does not exist in
     this source. The registry catches KeyError to fall through to the next
     source in the chain. Raising any other exception for a missing key
     (e.g. FileNotFoundError, ValueError) will break the chain and propagate
-    to the caller — convert those to KeyError inside your implementation.
+    to the caller, so convert those to KeyError inside your implementation.
     Other errors (network failures, parse errors, etc.) may propagate freely.
 
-    Optional: keys() -> list[str]
-    ------------------------------
-    Implement keys() to support key enumeration. When present, PromptRegistry
-    uses it to build the known key set at init and to support validate_at_init.
-    Sources without keys() are skipped for enumeration but still participate
-    fully in resolution.
-
-    Optional: aget_prompt(key: str) -> PromptLike  (async)
-    -------------------------------------------------------
-    Implement aget_prompt for native async I/O (aiohttp, asyncpg, etc.).
-    When present, PromptRegistry.aget_prompt awaits it directly instead of
-    wrapping get_prompt in a thread pool. The same KeyError contract applies.
+    A source can also implement the optional capabilities ``KeyedPromptSource``
+    (``keys()``) and ``AsyncPromptSource`` (``aget_prompt()``).
     """
 
     def get_prompt(self, key: str) -> PromptLike: ...
+
+
+@runtime_checkable
+class KeyedPromptSource(Protocol):
+    """Optional capability: enumerate keys without loading prompt bodies.
+
+    Sources without keys() still resolve; they contribute nothing to
+    ``PromptRegistry.keys()``. Read keys through ``source_keys()``.
+    """
+
+    def keys(self) -> list[str]: ...
+
+
+@runtime_checkable
+class AsyncPromptSource(Protocol):
+    """Optional capability: native async fetch (aiohttp, asyncpg, ...).
+
+    When present, async resolution awaits it instead of running get_prompt in
+    a thread. The same KeyError contract applies.
+    """
+
+    async def aget_prompt(self, key: str) -> PromptLike: ...
+
+
+def source_keys(source: PromptSource) -> list[str]:
+    """Return source's keys, or [] when it cannot enumerate them."""
+    return list(source.keys()) if isinstance(source, KeyedPromptSource) else []
 
 
 class InMemoryPrompts:
@@ -55,7 +70,7 @@ class InMemoryPrompts:
 
 async def afetch(source: PromptSource, key: str) -> PromptLike:
     """Fetch key from one source: await its native aget_prompt, else run get_prompt in a thread."""
-    if hasattr(source, "aget_prompt"):
+    if isinstance(source, AsyncPromptSource):
         return await source.aget_prompt(key)
     return await asyncio.to_thread(source.get_prompt, key)
 
@@ -88,20 +103,21 @@ class PromptRegistry:
         *sources: PromptSource,
         validate_at_init: bool = False,
     ) -> None:
-        # Note: __init__ calls source.keys() synchronously for each source. For remote sources
-        # (e.g. LangFuse) inside an async context, construct via:
-        #   registry = await asyncio.to_thread(PromptRegistry, source)
         self._sources = list(sources)
-        self._key_set = sorted(
-            set().union(*(set(s.keys()) for s in sources if hasattr(s, "keys")))
-        )
+        self._keys: list[str] | None = None
         if validate_at_init:
-            for key in self._key_set:
+            for key in self.keys():
                 self.get_prompt(key)
 
     def keys(self) -> list[str]:
-        """Return the union of keys across all sources (built at init)."""
-        return self._key_set
+        """Return the sorted union of keys across all sources.
+
+        Sources are asked on the first call only; the result is cached for the
+        registry's lifetime.
+        """
+        if self._keys is None:
+            self._keys = sorted(set().union(*(source_keys(s) for s in self._sources)))
+        return list(self._keys)
 
     def __add__(self, other: PromptRegistry) -> PromptRegistry:
         """Combine two registries; sources are merged and tried in order (self first)."""
