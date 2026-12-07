@@ -1,11 +1,12 @@
 """Shared parsing utilities: frontmatter splitting and role-section parsing."""
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
-from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
+from pypromptr.prompts import Message, MessagesPrompt, PromptMetadata, SimplePrompt
 
 
 def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
@@ -44,12 +45,6 @@ def _parse_role_sections(body: str) -> list[Message]:
     return result
 
 
-class _MinimalMetadata(BaseModel):
-    """Minimal metadata model that accepts any extra fields."""
-
-    model_config = ConfigDict(extra="allow")
-
-
 def parse_prompt_text(raw: str, metadata_model: type[BaseModel] | None = None) -> SimplePrompt | MessagesPrompt:
     """Parse raw text (with optional YAML frontmatter) into a SimplePrompt or MessagesPrompt.
 
@@ -58,9 +53,24 @@ def parse_prompt_text(raw: str, metadata_model: type[BaseModel] | None = None) -
     """
     fm_dict, body = _parse_frontmatter(raw)
     body = body.strip()
-    model = metadata_model or _MinimalMetadata
+    model = metadata_model or PromptMetadata
     metadata = model.model_validate(fm_dict or {})
     messages = _parse_role_sections(body)
     if messages:
         return MessagesPrompt(metadata=metadata, messages=messages)
     return SimplePrompt(metadata=metadata, content=body or "")
+
+
+def prompt_from_content(
+    content: str | list[Mapping[str, Any]], metadata: BaseModel
+) -> SimplePrompt | MessagesPrompt:
+    """Build a prompt from SDK-shaped content: a string, or a list of {"role", "content"} chat messages."""
+    if isinstance(content, str):
+        return SimplePrompt(metadata=metadata, content=content)
+    messages: list[Message] = []
+    for m in content:
+        role, text = m.get("role"), m.get("content")
+        if not isinstance(role, str) or not isinstance(text, str):
+            raise ValueError(f"Chat message needs a string role and content, got {m!r}")
+        messages.append(Message(role=role, content=text))
+    return MessagesPrompt(metadata=metadata, messages=messages)

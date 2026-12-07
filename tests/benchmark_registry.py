@@ -196,24 +196,27 @@ def test_get_prompt_cached_swr_warm(benchmark):
 
 
 # ---------------------------------------------------------------------------
-# LangSmithPrompts — fake adapter (no network)
+# LangSmithPrompts — fake client (no network, requires langchain-core)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.benchmark
-def test_get_prompt_langsmith_fake_adapter(benchmark):
-    """LangSmithPrompts with FakeLangSmithAdapter: in-memory round-trip + variable conversion."""
-    from pypromptr.sources.langsmith import FakeLangSmithAdapter, LangSmithPrompts
+def test_get_prompt_langsmith_fake_client(benchmark):
+    """LangSmithPrompts with an in-process client: content extraction + variable conversion."""
+    prompts = pytest.importorskip("langchain_core.prompts")
+    from pypromptr.sources.langsmith import LangSmithPrompts
 
-    adapter = FakeLangSmithAdapter({
-        "myorg/welcome": "Hello, {name}! Welcome to the service.",
-        "myorg/system": "You are a helpful assistant.",
-    })
+    templates = {
+        "myorg/welcome": prompts.PromptTemplate.from_template("Hello, {name}! Welcome to the service."),
+        "myorg/system": prompts.PromptTemplate.from_template("You are a helpful assistant."),
+    }
+
+    class _FakeClient:
+        def pull_prompt(self, identifier):
+            return templates[identifier]
+
     registry = PromptRegistry(
-        LangSmithPrompts(
-            {"welcome": "myorg/welcome", "system": "myorg/system"},
-            adapter=adapter,
-        )
+        LangSmithPrompts({"welcome": "myorg/welcome", "system": "myorg/system"}, client=_FakeClient())
     )
     benchmark(registry.get_prompt, "welcome")
 

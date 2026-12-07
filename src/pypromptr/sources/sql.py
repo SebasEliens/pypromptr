@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pypromptr._parsing import _MinimalMetadata
-from pypromptr.prompts import SimplePrompt
+from pypromptr.prompts import PromptMetadata, SimplePrompt
 
 
 def _import_sqlalchemy():
@@ -91,4 +90,4 @@ class SqlPrompts:
                 meta_dict = {}
         else:
             meta_dict = {}
-        return SimplePrompt(metadata=_MinimalMetadata.model_validate(meta_dict), content=content)
+        return SimplePrompt(metadata=PromptMetadata.model_validate(meta_dict), content=content)

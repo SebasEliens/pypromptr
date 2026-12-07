@@ -2,15 +2,15 @@
 
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
+from pypromptr.prompts import PromptMetadata
 from pypromptr.sources.text import TextPrompts
 
 
-class FilePromptMetadata(BaseModel):
-    """Default metadata for file-loaded prompts; frontmatter keys become attributes. Accepts extra fields."""
+class FilePromptMetadata(PromptMetadata):
+    """Default metadata for file-loaded prompts; frontmatter keys become attributes."""
 
-    model_config = ConfigDict(extra="allow")
     title: str | None = None
     description: str | None = None
 

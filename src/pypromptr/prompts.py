@@ -2,7 +2,7 @@
 
 from typing import TypedDict
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class Message(TypedDict):
@@ -10,6 +10,12 @@ class Message(TypedDict):
 
     role: str
     content: str
+
+
+class PromptMetadata(BaseModel):
+    """Default prompt metadata: no required fields, and every key a source supplies becomes an attribute."""
+
+    model_config = ConfigDict(extra="allow")
 
 
 class RenderedPrompt(BaseModel):

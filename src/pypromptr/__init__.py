@@ -3,6 +3,7 @@
 from pypromptr.prompts import (
     Message,
     MessagesPrompt,
+    PromptMetadata,
     RenderedPrompt,
     SimplePrompt,
 )
@@ -69,6 +70,7 @@ __all__ = [
     "Message",
     "MessagesPrompt",
     "PromptLike",
+    "PromptMetadata",
     "PromptRegistry",
     "PromptSource",
     "RenderedPrompt",

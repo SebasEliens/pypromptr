@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pypromptr._parsing import prompt_from_content
+from pypromptr.prompts import MessagesPrompt, PromptMetadata, SimplePrompt
 
-from pypromptr.prompts import Message, MessagesPrompt, SimplePrompt
 
 def _import_langfuse():
     try:
@@ -14,12 +14,6 @@ def _import_langfuse():
         return Langfuse
     except ImportError as e:
         raise ImportError("Install LangFuse support with: pip install pypromptr[langfuse]") from e
-
-
-class LangFusePromptMetadata(BaseModel):
-    """Metadata for LangFuse-loaded prompts; config (model, temperature, etc.) and extra."""
-
-    model_config = ConfigDict(extra="allow")
 
 
 class LangFusePrompts:
@@ -64,24 +58,5 @@ class LangFusePrompts:
             if "not found" in str(e).lower() or "404" in str(e):
                 raise KeyError(key) from e
             raise
-        content = getattr(lf, "prompt", None)
-        config = getattr(lf, "config", None) or {}
-        metadata = LangFusePromptMetadata.model_validate(config)
-
-        if content is None:
-            content = ""
-
-        if isinstance(content, list):
-            messages = [
-                Message(
-                    role=str(m.get("role", "user")),
-                    content=str(m.get("content", "")),
-                )
-                for m in content
-                if isinstance(m, dict)
-            ]
-            if not messages:
-                return SimplePrompt(metadata=metadata, content="")
-            return MessagesPrompt(metadata=metadata, messages=messages)
-
-        return SimplePrompt(metadata=metadata, content=str(content))
+        metadata = PromptMetadata.model_validate(lf.config or {})
+        return prompt_from_content(lf.prompt, metadata)

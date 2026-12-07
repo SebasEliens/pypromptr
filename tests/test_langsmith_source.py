@@ -1,4 +1,4 @@
-"""Tests for LangSmithPrompts source. All tests use FakeLangSmithAdapter — no network required."""
+"""Tests for LangSmithPrompts against a stand-in langsmith client (no network required)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,24 @@ import pytest
 
 from pypromptr import PromptRegistry, SimplePrompt
 from pypromptr.prompts import MessagesPrompt
-from pypromptr.sources.langsmith import (
-    FakeLangSmithAdapter,
-    LangSmithPrompts,
-    _langchain_to_mustache,
-)
+from pypromptr.sources.langsmith import LangSmithPrompts, _langchain_to_mustache
+
+
+class FakeClient:
+    """Implements langsmith.Client.pull_prompt as LangSmithPrompts calls it."""
+
+    def __init__(self, prompts: dict[str, object]) -> None:
+        self._prompts = prompts
+        self.pulled: list[str] = []
+
+    def pull_prompt(self, identifier: str) -> object:
+        self.pulled.append(identifier)
+        return self._prompts[identifier]
+
+
+@pytest.fixture
+def lc():
+    return pytest.importorskip("langchain_core.prompts")
 
 
 # ---------------------------------------------------------------------------
@@ -36,136 +49,52 @@ def test_no_variables_unchanged():
 
 
 def test_mixed_variables_and_literals():
-    result = _langchain_to_mustache("{{literal}} and {var}")
-    assert result == "{literal} and {{var}}"
+    assert _langchain_to_mustache("{{literal}} and {var}") == "{literal} and {{var}}"
 
 
 # ---------------------------------------------------------------------------
-# FakeLangSmithAdapter
+# LangSmithPrompts
 # ---------------------------------------------------------------------------
 
 
-def test_fake_adapter_returns_content():
-    adapter = FakeLangSmithAdapter({"myorg/welcome": "Hello!"})
-    assert adapter.pull("myorg/welcome") == "Hello!"
-
-
-def test_fake_adapter_raises_key_error_for_unknown():
-    adapter = FakeLangSmithAdapter({})
-    with pytest.raises(KeyError):
-        adapter.pull("myorg/missing")
-
-
-# ---------------------------------------------------------------------------
-# LangSmithPrompts.keys()
-# ---------------------------------------------------------------------------
-
-
-def test_keys_returns_mapping_keys_without_calling_adapter():
-    """keys() must not invoke the adapter — just return the mapping's keys."""
-
-    class _SpyAdapter:
-        called = False
-
-        def pull(self, identifier: str):
-            _SpyAdapter.called = True
-            raise AssertionError("pull must not be called from keys()")
-
-    source = LangSmithPrompts(
-        {"welcome": "myorg/welcome", "system": "myorg/system"},
-        adapter=_SpyAdapter(),
-    )
+def test_keys_returns_mapping_keys_without_pulling():
+    client = FakeClient({})
+    source = LangSmithPrompts({"welcome": "myorg/welcome", "system": "myorg/system"}, client=client)
     assert set(source.keys()) == {"welcome", "system"}
-    assert not _SpyAdapter.called
+    assert client.pulled == []
 
 
-# ---------------------------------------------------------------------------
-# LangSmithPrompts.get_prompt — simple prompt
-# ---------------------------------------------------------------------------
+def test_unmapped_key_raises_key_error():
+    client = FakeClient({})
+    with pytest.raises(KeyError):
+        LangSmithPrompts({"welcome": "myorg/welcome"}, client=client).get_prompt("missing")
+    assert client.pulled == []
 
 
-def test_get_prompt_returns_simple_prompt_for_static_content():
-    adapter = FakeLangSmithAdapter({"myorg/welcome": "Hello!"})
-    source = LangSmithPrompts({"welcome": "myorg/welcome"}, adapter=adapter)
-    prompt = source.get_prompt("welcome")
-    assert isinstance(prompt, SimplePrompt)
-    assert prompt.content == "Hello!"
-
-
-def test_get_prompt_returns_simple_prompt_template_for_template_content():
-    adapter = FakeLangSmithAdapter({"myorg/welcome": "Hello {name}!"})
-    source = LangSmithPrompts({"welcome": "myorg/welcome"}, adapter=adapter)
+def test_prompt_template_becomes_simple_prompt(lc):
+    client = FakeClient({"myorg/welcome": lc.PromptTemplate.from_template("Hello {name}!")})
+    source = LangSmithPrompts({"welcome": "myorg/welcome"}, client=client)
     prompt = source.get_prompt("welcome")
     assert isinstance(prompt, SimplePrompt)
     assert prompt.content == "Hello {{name}}!"
+    assert client.pulled == ["myorg/welcome"]
 
 
-def test_simple_prompt_template_renders_correctly():
-    adapter = FakeLangSmithAdapter({"myorg/welcome": "Hello {name}!"})
-    registry = PromptRegistry(LangSmithPrompts({"welcome": "myorg/welcome"}, adapter=adapter))
-    rendered = registry.get("welcome", name="Alice")
-    assert rendered.content == "Hello Alice!"
+def test_prompt_template_renders_through_registry(lc):
+    client = FakeClient({"myorg/welcome": lc.PromptTemplate.from_template("Hello {name}!")})
+    registry = PromptRegistry(LangSmithPrompts({"welcome": "myorg/welcome"}, client=client))
+    assert registry.get("welcome", name="Alice").content == "Hello Alice!"
 
 
-# ---------------------------------------------------------------------------
-# LangSmithPrompts.get_prompt — messages prompt
-# ---------------------------------------------------------------------------
-
-
-def test_get_prompt_returns_messages_prompt_for_chat_content():
-    messages = [
-        {"role": "system", "content": "You are helpful."},
-        {"role": "user", "content": "Tell me about {topic}."},
-    ]
-    adapter = FakeLangSmithAdapter({"myorg/chat": messages})
-    source = LangSmithPrompts({"chat": "myorg/chat"}, adapter=adapter)
-    prompt = source.get_prompt("chat")
-    assert isinstance(prompt, MessagesPrompt)
-    assert prompt.messages[0]["role"] == "system"
-    assert prompt.messages[1]["content"] == "Tell me about {{topic}}."
-
-
-def test_get_prompt_returns_messages_prompt_for_static_chat():
-    messages = [
-        {"role": "system", "content": "You are helpful."},
-        {"role": "user", "content": "Hello!"},
-    ]
-    adapter = FakeLangSmithAdapter({"myorg/chat": messages})
-    source = LangSmithPrompts({"chat": "myorg/chat"}, adapter=adapter)
-    prompt = source.get_prompt("chat")
-    assert isinstance(prompt, MessagesPrompt)
-
-
-# ---------------------------------------------------------------------------
-# KeyError behaviour
-# ---------------------------------------------------------------------------
-
-
-def test_get_prompt_raises_key_error_for_unknown_key():
-    source = LangSmithPrompts(
-        {"welcome": "myorg/welcome"},
-        adapter=FakeLangSmithAdapter({"myorg/welcome": "Hi!"}),
+def test_chat_prompt_template_becomes_messages_prompt(lc):
+    chat = lc.ChatPromptTemplate.from_messages(
+        [("system", "You are helpful."), ("human", "Tell me about {topic}."), ("ai", "Sure.")]
     )
-    with pytest.raises(KeyError):
-        source.get_prompt("missing")
-
-
-def test_get_prompt_propagates_key_error_from_adapter():
-    """If adapter raises KeyError for the identifier, it propagates."""
-    adapter = FakeLangSmithAdapter({})  # identifier not in fake store
-    source = LangSmithPrompts({"welcome": "myorg/welcome"}, adapter=adapter)
-    with pytest.raises(KeyError):
-        source.get_prompt("welcome")
-
-
-# ---------------------------------------------------------------------------
-# LangSmithClientAdapter — skip if langsmith not installed
-# ---------------------------------------------------------------------------
-
-
-def test_langsmith_client_adapter_import_error_without_sdk():
-    """LangSmithClientAdapter raises ImportError with helpful message when langsmith missing."""
-    pytest.importorskip("langsmith")
-    # If langsmith IS installed, just verify we can instantiate without error
-    from pypromptr.sources.langsmith import LangSmithClientAdapter
-    _ = LangSmithClientAdapter(client=object())  # pass dummy client to skip real init
+    source = LangSmithPrompts({"chat": "myorg/chat"}, client=FakeClient({"myorg/chat": chat}))
+    prompt = source.get_prompt("chat")
+    assert isinstance(prompt, MessagesPrompt)
+    assert prompt.messages == [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "Tell me about {{topic}}."},
+        {"role": "assistant", "content": "Sure."},
+    ]
