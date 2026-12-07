@@ -5,7 +5,8 @@
 ## Install
 
 ```bash
-pip install "pypromptr[http]"   # adds httpx
+pip install "pypromptr[http]"         # adds httpx, for get_prompt
+pip install "pypromptr[http-async]"   # adds aiohttp, for native async aget_prompt
 ```
 
 ## Constructor
@@ -19,7 +20,7 @@ source = HttpPrompts(
         "welcome": HttpPrompt("https://prompts.internal/welcome", headers={"X-Version": "2"}),
     },
     client=None,          # an httpx.Client to reuse
-    async_client=None,    # an httpx.AsyncClient for native async fetches
+    async_client=None,    # an aiohttp.ClientSession for native async fetches
     metadata_model=None,  # Pydantic model that validates frontmatter
 )
 ```
@@ -45,23 +46,29 @@ Each key has its own fully specified request. There is no base URL and no URL te
 
 ## Async
 
-With an `async_client`, `aget_prompt` awaits `async_client.request(...)` on the event loop. Without one, it runs the sync request in a thread. The `404` and error-status rules are the same on both paths.
+With an `async_client`, `aget_prompt` sends the request through that `aiohttp.ClientSession` on the event loop. Each `HttpPrompt`'s `method`, `headers` and `timeout` apply, as on the sync path. A `404` raises `KeyError(key)`. Any other error status raises `aiohttp.ClientResponseError`. Without an `async_client`, `aget_prompt` runs the sync request in a thread.
 
 With only an `async_client`, `get_prompt` raises `TypeError`, as `CallablePromptSource` does for an async function. Pass both clients to serve sync and async callers. `keys()` makes no request, so it works with either client.
 
+You own the session. Create it inside the event loop that uses it, and close it when you are done:
+
 ```python
-import httpx
+import aiohttp
 
 from pypromptr import PromptRegistry
 from pypromptr.sources.http import HttpPrompt, HttpPrompts
 
 async def main() -> None:
-    async with httpx.AsyncClient() as client:
-        source = HttpPrompts({"welcome": HttpPrompt("https://prompts.internal/welcome")}, async_client=client)
+    async with aiohttp.ClientSession() as session:
+        source = HttpPrompts({"welcome": HttpPrompt("https://prompts.internal/welcome")}, async_client=session)
         rendered = await PromptRegistry(source).aget("welcome", name="Alice")
 ```
 
-An `httpx.AsyncClient` belongs to the event loop that first uses it, so create it inside that loop.
+An `aiohttp.ClientSession()` opens at most 100 connections at a time. Above 100 concurrent fetches, requests wait for a free connection. To raise the limit, pass `aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0))`, where `0` means no limit.
+
+### Why not httpx.AsyncClient
+
+`HttpPrompts` raises `TypeError` for an `httpx.AsyncClient`. Under load, its connection pool does its bookkeeping on the event-loop thread, and the cost grows with the number of queued requests. With 500 concurrent fetches it served fewer requests per second than the thread pool and stalled the event loop for seconds. [The benchmark](BENCHMARKS.md#why-aiohttp-not-httpx) has the numbers. The sync `httpx.Client` does not have this problem, because each request runs in a worker thread.
 
 ## Example
 
