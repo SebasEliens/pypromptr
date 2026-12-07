@@ -40,7 +40,7 @@ class GitRepoPrompts(TextPrompts):
         super().__init__(metadata_model=metadata_model)
         self._url = url
         self._ref = ref
-        self._path = path.rstrip("/")
+        self._path = path.strip("/")
         self._extension = extension
         self._local_path = Path(local_path) if local_path is not None else None
         self._repo: Any = None
@@ -62,10 +62,11 @@ class GitRepoPrompts(TextPrompts):
         return tree
 
     def keys(self) -> list[str]:
+        prefix = f"{self._path}/" if self._path else ""
         return [
-            item.name[: -len(self._extension)]
+            item.path[len(prefix) : -len(self._extension)]
             for item in self._tree().traverse()
-            if item.type == "blob" and item.name.endswith(self._extension)
+            if item.type == "blob" and item.path.endswith(self._extension)
         ]
 
     def read(self, key: str) -> str:

@@ -56,7 +56,6 @@ def test_requires_url_or_local_path():
         GitRepoPrompts()
 
 
-@pytest.mark.xfail(strict=True, reason="keys() lists nested files by basename; read() needs the relative path")
 def test_nested_prompts_are_keyed_by_relative_path_and_readable(repo: Path):
     git_repo = git.Repo(repo)
     team = repo / "prompts" / "team"
