@@ -135,6 +135,21 @@ def test_chat_prompt_with_literal_and_custom_role_messages(lc):
     assert [m["role"] for m in source.get_prompt("chat").messages] == ["system", "assistant", "developer"]
 
 
+def test_literal_messages_keep_their_text_verbatim(lc):
+    messages = pytest.importorskip("langchain_core.messages")
+    chat = lc.ChatPromptTemplate.from_messages(
+        [
+            messages.SystemMessage(content='Reply as JSON: {"answer": "..."} or {x}, {{y}}'),
+            ("human", "Ask about {topic}."),
+        ]
+    )
+    registry = PromptRegistry(LangSmithPrompts({"chat": "myorg/chat"}, client=FakeClient({"myorg/chat": chat})))
+    assert registry.get("chat", topic="git", x="X").messages == [
+        {"role": "system", "content": 'Reply as JSON: {"answer": "..."} or {x}, {{y}}'},
+        {"role": "user", "content": "Ask about git."},
+    ]
+
+
 def test_unsupported_chat_message_raises_type_error(lc):
     chat = lc.ChatPromptTemplate.from_messages([("system", "Hi"), lc.MessagesPlaceholder("history")])
     source = LangSmithPrompts({"chat": "myorg/chat"}, client=FakeClient({"myorg/chat": chat}))

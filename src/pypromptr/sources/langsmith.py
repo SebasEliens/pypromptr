@@ -38,17 +38,18 @@ def _langchain_to_mustache(template: str) -> str:
 
 
 def _extract_content(lc_prompt: object) -> str | list[dict[str, str]]:
-    """Extract raw content from a LangChain prompt object.
+    """Extract pypromptr content from a LangChain prompt object.
 
     Returns the template string of a PromptTemplate, or a list of
     {"role": ..., "content": ...} dicts for a ChatPromptTemplate whose messages
     are system/human/AI/chat messages or message templates with a string
-    template. Raises TypeError for anything else.
+    template. Template text is converted to ``{{var}}`` syntax; literal message
+    text is kept verbatim. Raises TypeError for anything else.
     """
     from langchain_core.prompts import ChatPromptTemplate, PromptTemplate
 
     if isinstance(lc_prompt, PromptTemplate):
-        return lc_prompt.template
+        return _langchain_to_mustache(lc_prompt.template)
     if isinstance(lc_prompt, ChatPromptTemplate):
         return [_extract_message(m) for m in lc_prompt.messages]
     raise TypeError(f"Unsupported LangSmith prompt type: {type(lc_prompt).__name__}")
@@ -81,7 +82,7 @@ def _extract_message(message: object) -> dict[str, str]:
             if isinstance(message.content, str):
                 return {"role": role, "content": message.content}
         elif isinstance(message.prompt, PromptTemplate):
-            return {"role": role, "content": message.prompt.template}
+            return {"role": role, "content": _langchain_to_mustache(message.prompt.template)}
     raise TypeError(f"Unsupported LangSmith chat message: {type(message).__name__}")
 
 
@@ -125,9 +126,4 @@ class LangSmithPrompts:
             lc_prompt = self._client.pull_prompt(identifier)
         except _not_found_error() as e:
             raise KeyError(key) from e
-        content = _extract_content(lc_prompt)
-        if isinstance(content, str):
-            content = _langchain_to_mustache(content)
-        else:
-            content = [{"role": m["role"], "content": _langchain_to_mustache(m["content"])} for m in content]
-        return prompt_from_content(content, PromptMetadata())
+        return prompt_from_content(_extract_content(lc_prompt), PromptMetadata())

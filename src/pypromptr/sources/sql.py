@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pydantic import BaseModel
+
 from pypromptr._parsing import parse_prompt_text
 from pypromptr.prompts import MessagesPrompt, SimplePrompt
 
@@ -30,6 +32,7 @@ class SqlPrompts:
         content_column: str = "content",
         metadata_column: str = "metadata",
         where: dict[str, Any] | None = None,
+        metadata_model: type[BaseModel] | None = None,
     ) -> None:
         if engine is not None:
             self._engine = engine
@@ -43,6 +46,7 @@ class SqlPrompts:
         self._content_column = content_column
         self._metadata_column = metadata_column
         self._where = where  # dict of column → value for simple equality filters
+        self._metadata_model = metadata_model
 
     def _build_where_clause(self) -> str:
         """Build a WHERE clause from the where dict (equality conditions only)."""
@@ -91,4 +95,4 @@ class SqlPrompts:
                 meta_dict = {}
         else:
             meta_dict = {}
-        return parse_prompt_text(content, metadata=meta_dict)
+        return parse_prompt_text(content, self._metadata_model, metadata=meta_dict)

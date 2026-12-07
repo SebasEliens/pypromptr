@@ -9,6 +9,7 @@ This project uses [semantic versioning](https://semver.org/).
 
 ### Added
 - `MongoPrompts` source (`pip install pypromptr[mongo]`): one prompt per document in a MongoDB collection, with configurable field names, an optional metadata sub-document and an equality filter.
+- `SqlPrompts(metadata_model=...)` validates each prompt's merged frontmatter and metadata-column values with a Pydantic model, like the other sources.
 
 ### Changed
 - `SimplePrompt` and `MessagesPrompt` now substitute `{{name}}` placeholders on `render(**kwargs)`. `SimplePromptTemplate` and `MessagesPromptTemplate` are removed; use the plain types.
@@ -16,6 +17,8 @@ This project uses [semantic versioning](https://semver.org/).
 ### Fixed
 - Prompts loaded by `FilePrompts`, `S3Prompts`, `GitRepoPrompts` and `HttpPrompts` ignored template variables on render.
 - The default registry's `aget`/`aget_prompt` ran every source's sync `get_prompt` in a thread, so native async sources (async `CallablePromptSource` entries, `CachedPromptSource`) failed or skipped their async path. Both registries now share one resolver.
+- `GitRepoPrompts` listed prompts in subdirectories by file name but could not read them. Nested prompts are now keyed by their path under `path`, e.g. `team/welcome`.
+- `LangSmithPrompts` turned `{var}` into a placeholder inside literal chat messages (`SystemMessage`, `HumanMessage`, `AIMessage`, `ChatMessage`). Only template messages are converted now; literal text is kept verbatim.
 
 ## [0.1.0] — 2026-06-21
 
