@@ -185,7 +185,7 @@ print(PromptRegistry(EnvPrompts()).get("greeting", name="Alice").content)
 # Hi Alice!
 ```
 
-Any object with `get_prompt(key)` is a source. `keys()` and `async aget_prompt(key)` are optional:
+Any object with `get_prompt(key)` is a source. `keys()`, `async akeys()` and `async aget_prompt(key)` are optional:
 
 ```python
 from pypromptr import PromptRegistry, SimplePrompt
@@ -214,7 +214,14 @@ The registry treats `KeyError` as "not in this source" and tries the next source
 
 ## Async
 
-`aget_prompt` and `aget` await sources that implement `aget_prompt`, such as `CachedPromptSource` and async functions in `CallablePromptSource`. They run every other source's `get_prompt` in a thread pool:
+Async calls never run a source's blocking I/O on the event loop. `aget_prompt` and `aget` await sources that implement `aget_prompt`, such as `CachedPromptSource` and async functions in `CallablePromptSource`. They run every other source's `get_prompt` in a thread pool. `PromptRegistry.akeys()` does the same for key listing: it awaits a source's `akeys()` when it has one, else runs its `keys()` in a thread, and shares the cache of `keys()`.
+
+Two sources do native async I/O when you give them an async client:
+
+- `HttpPrompts(..., async_client=httpx.AsyncClient())`. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_http.md#async)
+- `MongoPrompts(async_client=pymongo.AsyncMongoClient(uri))`. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_mongo.md#async)
+
+Pass the sync client too if you also call `get_prompt`. With only an async client, `get_prompt` raises `TypeError`. A `TextPrompts` subclass built on an async client overrides `async aread(key)`, and `async akeys()` if listing does I/O. For a one-off async fetch, use an async function in `CallablePromptSource`:
 
 ```python
 import asyncio
