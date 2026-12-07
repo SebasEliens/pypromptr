@@ -13,7 +13,7 @@ pip install pypromptr
 The core package depends only on Pydantic and PyYAML. Each external store is an optional extra:
 
 ```bash
-pip install "pypromptr[s3]"         # also: git, http, sql, mongo, langfuse, langsmith
+pip install "pypromptr[s3]"         # also: git, http, http-async, sql, mongo, langfuse, langsmith
 ```
 
 pypromptr needs Python 3.12 or later.
@@ -98,7 +98,7 @@ print(combined.keys())
 | `CallablePromptSource` | `pypromptr` | | A dict of key to a function that returns a prompt. |
 | `S3Prompts` | `pypromptr.sources.s3` | `s3` | One object per prompt in an S3-compatible bucket. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_s3.md) |
 | `GitRepoPrompts` | `pypromptr.sources.git` | `git` | One file per prompt at a Git ref. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_gitrepo.md) |
-| `HttpPrompts` | `pypromptr.sources.http` | `http` | One URL per prompt. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_http.md) |
+| `HttpPrompts` | `pypromptr.sources.http` | `http`, `http-async` | One URL per prompt. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_http.md) |
 | `SqlPrompts` | `pypromptr.sources.sql` | `sql` | One row per prompt in a SQL table. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_sql.md) |
 | `MongoPrompts` | `pypromptr.sources.mongo` | `mongo` | One document per prompt in a MongoDB collection. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_mongo.md) |
 | `LangFusePrompts` | `pypromptr.sources.langfuse` | `langfuse` | Prompts managed in LangFuse. |
@@ -218,7 +218,7 @@ Async calls never run a source's blocking I/O on the event loop. `aget_prompt` a
 
 Two sources do native async I/O when you give them an async client:
 
-- `HttpPrompts(..., async_client=httpx.AsyncClient())`. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_http.md#async)
+- `HttpPrompts(..., async_client=aiohttp.ClientSession())`, with the `http-async` extra. `httpx.AsyncClient` is not supported, because its connection pool stalls the event loop under load. The sync `httpx.Client` is fine. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_http.md#async)
 - `MongoPrompts(async_client=pymongo.AsyncMongoClient(uri))`. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_mongo.md#async)
 
 Pass the sync client too if you also call `get_prompt`. With only an async client, `get_prompt` raises `TypeError`. A `TextPrompts` subclass built on an async client overrides `async aread(key)`, and `async akeys()` if listing does I/O. For a one-off async fetch, use an async function in `CallablePromptSource`:

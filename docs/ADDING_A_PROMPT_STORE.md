@@ -57,7 +57,7 @@ class MyStorePrompts(TextPrompts):
             raise KeyError(key) from None
 ```
 
-`TextPrompts.aget_prompt` parses the text from `async aread(key)`, which runs `read` in a thread by default. If your store has an async client, override `aread` (and `akeys` if listing does I/O) to fetch on the event loop, as `HttpPrompts` does with an `httpx.AsyncClient`. The same `KeyError` contract applies.
+`TextPrompts.aget_prompt` parses the text from `async aread(key)`, which runs `read` in a thread by default. If your store has an async client, override `aread` (and `akeys` if listing does I/O) to fetch on the event loop, as `HttpPrompts` does with an `aiohttp.ClientSession`. The same `KeyError` contract applies.
 
 If your store keeps metadata in its own field rather than in frontmatter (as `SqlPrompts` does with its JSON column), implement `get_prompt` yourself and parse the text with `parse_prompt_text(text, metadata_model, metadata=fields)` from `pypromptr._parsing`; `fields` override frontmatter keys.
 

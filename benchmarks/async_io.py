@@ -7,12 +7,10 @@ A stdlib asyncio HTTP server runs in a subprocess and answers each request after
 --latency-ms, so the numbers reflect waiting on I/O, not server CPU. N coroutines
 each call registry.aget(key) in a loop. Variants:
 
-  to_thread       today's HttpPrompts; aget runs its blocking read in the default thread pool
+  to_thread       HttpPrompts(client=httpx.Client()); aget runs its blocking read in the default thread pool
   to_thread_wide  same, with the default executor widened to N threads (the tuned thread pool)
-  native_httpx    a hand-written source whose aget_prompt awaits httpx.AsyncClient
-  native_aiohttp  the same over aiohttp: the asyncio ceiling without httpcore's connection pool
-  native_http     the shipped HttpPrompts(async_client=httpx.AsyncClient(...)); skipped on a
-                  checkout whose HttpPrompts has no async_client
+  native_http     HttpPrompts(async_client=aiohttp.ClientSession()); aget awaits it on the loop
+  native_http_nolimit  same, with the session's 100-connection limit removed (TCPConnector(limit=0))
   cached_hit      CachedPromptSource over HttpPrompts, warmed, so every call is a cache hit
 
 A ticker coroutine sleeps 1 ms in a loop and records how late it wakes: that is the
@@ -44,7 +42,6 @@ import aiohttp  # noqa: E402
 import httpx  # noqa: E402
 
 from pypromptr import PromptRegistry  # noqa: E402
-from pypromptr._parsing import parse_prompt_text  # noqa: E402
 from pypromptr.cache import CachedPromptSource  # noqa: E402
 from pypromptr.sources.http import HttpPrompt, HttpPrompts  # noqa: E402
 
@@ -130,73 +127,19 @@ class Server:
 # ---------------------------------------------------------------------------
 
 
-HTTPX_LIMITS = {
-    # No cap: the pool never makes a request wait for a connection.
-    "unlimited": httpx.Limits(max_connections=None, max_keepalive_connections=None),
-    # What httpx.Client() and httpx.AsyncClient() use when you pass nothing.
-    "default": httpx.Limits(max_connections=100, max_keepalive_connections=20),
-}
-LIMITS = "unlimited"
-
-
-def _limits() -> httpx.Limits:
-    return HTTPX_LIMITS[LIMITS]
+# No cap on the sync client's pool, so the thread pool, not the connection pool, limits to_thread.
+SYNC_LIMITS = httpx.Limits(max_connections=None, max_keepalive_connections=None)
 
 
 def _mapping(base: str) -> dict[str, HttpPrompt]:
     return {f"k{i}": HttpPrompt(url=f"{base}/p/k{i}") for i in range(N_KEYS)}
 
 
-class NativeHttpxPrompts:
-    """What a source with a native aget_prompt over httpx.AsyncClient gets."""
-
-    def __init__(self, mapping: dict[str, HttpPrompt], client: httpx.AsyncClient) -> None:
-        self._mapping = mapping
-        self._client = client
-
-    def get_prompt(self, key: str):
-        raise NotImplementedError("async only")
-
-    async def aget_prompt(self, key: str):
-        endpoint = self._mapping[key]
-        response = await self._client.request(
-            endpoint.method, endpoint.url, headers=endpoint.headers, timeout=endpoint.timeout
-        )
-        if response.status_code == 404:
-            raise KeyError(key)
-        response.raise_for_status()
-        return parse_prompt_text(response.text, None)
-
-
-class NativeAiohttpPrompts:
-    """The same source over aiohttp, to show what httpx itself costs."""
-
-    def __init__(self, mapping: dict[str, HttpPrompt], session: aiohttp.ClientSession) -> None:
-        self._mapping = mapping
-        self._session = session
-
-    def get_prompt(self, key: str):
-        raise NotImplementedError("async only")
-
-    async def aget_prompt(self, key: str):
-        endpoint = self._mapping[key]
-        async with self._session.request(
-            endpoint.method,
-            endpoint.url,
-            headers=endpoint.headers,
-            timeout=aiohttp.ClientTimeout(total=endpoint.timeout),
-        ) as response:
-            if response.status == 404:
-                raise KeyError(key)
-            response.raise_for_status()
-            return parse_prompt_text(await response.text(), None)
-
-
 Setup = Callable[[str, int], Awaitable[tuple[PromptRegistry, Callable[[], Awaitable[None]]]]]
 
 
 async def setup_to_thread(base: str, n: int):
-    client = httpx.Client(limits=_limits())
+    client = httpx.Client(limits=SYNC_LIMITS)
 
     async def cleanup() -> None:
         client.close()
@@ -210,23 +153,18 @@ async def setup_to_thread_wide(base: str, n: int):
     return await setup_to_thread(base, n)
 
 
-async def setup_native_httpx(base: str, n: int):
-    client = httpx.AsyncClient(limits=_limits())
-    return PromptRegistry(NativeHttpxPrompts(_mapping(base), client)), client.aclose
-
-
-async def setup_native_aiohttp(base: str, n: int):
-    session = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0))
-    return PromptRegistry(NativeAiohttpPrompts(_mapping(base), session)), session.close
-
-
 async def setup_native_http(base: str, n: int):
-    client = httpx.AsyncClient(limits=_limits())
-    return PromptRegistry(HttpPrompts(_mapping(base), async_client=client)), client.aclose
+    session = aiohttp.ClientSession()
+    return PromptRegistry(HttpPrompts(_mapping(base), async_client=session)), session.close
+
+
+async def setup_native_http_nolimit(base: str, n: int):
+    session = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0))
+    return PromptRegistry(HttpPrompts(_mapping(base), async_client=session)), session.close
 
 
 async def setup_cached_hit(base: str, n: int):
-    client = httpx.Client(limits=_limits())
+    client = httpx.Client(limits=SYNC_LIMITS)
 
     async def cleanup() -> None:
         client.close()
@@ -240,24 +178,10 @@ async def setup_cached_hit(base: str, n: int):
 VARIANTS: dict[str, Setup] = {
     "to_thread": setup_to_thread,
     "to_thread_wide": setup_to_thread_wide,
-    "native_httpx": setup_native_httpx,
-    "native_aiohttp": setup_native_aiohttp,
     "native_http": setup_native_http,
+    "native_http_nolimit": setup_native_http_nolimit,
     "cached_hit": setup_cached_hit,
 }
-
-
-async def probe_native_http(base: str) -> str | None:
-    """Return why native_http cannot run on this checkout, or None when it can."""
-    try:
-        registry, cleanup = await setup_native_http(base, 1)
-        try:
-            result = await registry.aget("k0")
-        finally:
-            await cleanup()
-    except Exception as e:  # noqa: BLE001 - any failure means the API is not there yet
-        return f"{type(e).__name__}: {e}"
-    return None if result.content == "prompt k0" else f"wrong content {result.content!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -426,7 +350,7 @@ def machine() -> dict[str, object]:
 
 def summarize(runs: list[Run], variants: list[str], concurrency: list[int]) -> str:
     head = (
-        f"{'variant':<15}{'N':>5}{'calls':>7}{'req/s median [range]':>24}{'ideal':>7}"
+        f"{'variant':<20}{'N':>5}{'calls':>7}{'req/s median [range]':>24}{'ideal':>7}"
         f"{'p50 ms':>8}{'p99 ms':>8}{'lag p99':>9}{'lag max':>9}{'cli cpu':>9}{'srv cpu':>9}"
         f"{'conns':>7}{'err':>5}"
     )
@@ -442,7 +366,7 @@ def summarize(runs: list[Run], variants: list[str], concurrency: list[int]) -> s
             rps_cell = f"{med('rps'):.0f} [{rps[0]:.0f}-{rps[-1]:.0f}]"
             srv_cpu = "-" if variant == "cached_hit" else f"{med('server_cpu'):.2f}"
             lines.append(
-                f"{variant:<15}{n:>5}{rs[0].calls:>7}"
+                f"{variant:<20}{n:>5}{rs[0].calls:>7}"
                 f"{rps_cell:>24}{ideal:>7}"
                 f"{med('p50_ms'):>8.1f}{med('p99_ms'):>8.1f}{med('lag_p99_ms'):>9.1f}{med('lag_max_ms'):>9.1f}"
                 f"{med('client_cpu'):>9.2f}{srv_cpu:>9}{med('new_connections'):>7.0f}{sum(r.errors for r in rs):>5}"
@@ -459,22 +383,14 @@ LATENCY_S = 0.02
 
 def main(args: argparse.Namespace) -> None:
     global LATENCY_S
-    global LIMITS
     LATENCY_S = args.latency_ms / 1000
-    LIMITS = args.httpx_limits
     _raise_fd_limit()
     server = Server(args.latency_ms)
     try:
         variants = list(args.variants)
-        if "native_http" in variants:
-            reason = asyncio.run(probe_native_http(server.base))
-            if reason:
-                print(f"skipping native_http: this HttpPrompts has no async_client ({reason})")
-                variants.remove("native_http")
         info = machine()
         info["idle_lag_p99_ms"], info["idle_lag_max_ms"] = asyncio.run(idle_lag())
         info["latency_ms"] = args.latency_ms
-        info["httpx_limits"] = LIMITS
         print(json.dumps(info))
         runs: list[Run] = []
         # Interleave variants inside each repeat so drift and noise hit all of them alike.
@@ -508,6 +424,5 @@ if __name__ == "__main__":
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--variants", type=lambda s: s.split(","), default=list(VARIANTS))
     parser.add_argument("--no-keys", dest="keys", action="store_false", help="skip the keys() loop-lag probe")
-    parser.add_argument("--httpx-limits", choices=list(HTTPX_LIMITS), default="unlimited")
     parser.add_argument("--json", help="also write every run to this file")
     main(parser.parse_args())
