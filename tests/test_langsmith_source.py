@@ -120,3 +120,29 @@ def test_chat_prompt_template_becomes_messages_prompt(lc):
         {"role": "user", "content": "Tell me about {{topic}}."},
         {"role": "assistant", "content": "Sure."},
     ]
+
+
+def test_chat_prompt_with_literal_and_custom_role_messages(lc):
+    messages = pytest.importorskip("langchain_core.messages")
+    chat = lc.ChatPromptTemplate.from_messages(
+        [
+            messages.SystemMessage(content="Be brief."),
+            messages.AIMessage(content="Hello."),
+            lc.ChatMessagePromptTemplate.from_template("Note {x}", role="developer"),
+        ]
+    )
+    source = LangSmithPrompts({"chat": "myorg/chat"}, client=FakeClient({"myorg/chat": chat}))
+    assert [m["role"] for m in source.get_prompt("chat").messages] == ["system", "assistant", "developer"]
+
+
+def test_unsupported_chat_message_raises_type_error(lc):
+    chat = lc.ChatPromptTemplate.from_messages([("system", "Hi"), lc.MessagesPlaceholder("history")])
+    source = LangSmithPrompts({"chat": "myorg/chat"}, client=FakeClient({"myorg/chat": chat}))
+    with pytest.raises(TypeError):
+        source.get_prompt("chat")
+
+
+def test_unsupported_prompt_type_raises_type_error(lc):
+    source = LangSmithPrompts({"odd": "myorg/odd"}, client=FakeClient({"myorg/odd": object()}))
+    with pytest.raises(TypeError):
+        source.get_prompt("odd")

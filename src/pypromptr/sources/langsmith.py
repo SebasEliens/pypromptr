@@ -40,42 +40,49 @@ def _langchain_to_mustache(template: str) -> str:
 def _extract_content(lc_prompt: object) -> str | list[dict[str, str]]:
     """Extract raw content from a LangChain prompt object.
 
-    Returns a string for PromptTemplate / plain text, or a list of
-    {"role": ..., "content": ...} dicts for ChatPromptTemplate.
-    Raises TypeError for unrecognised prompt types.
+    Returns the template string of a PromptTemplate, or a list of
+    {"role": ..., "content": ...} dicts for a ChatPromptTemplate whose messages
+    are system/human/AI/chat messages or message templates with a string
+    template. Raises TypeError for anything else.
     """
-    # ChatPromptTemplate — messages-based prompt
-    messages_attr = getattr(lc_prompt, "messages", None)
-    if messages_attr is not None and isinstance(messages_attr, list):
-        result: list[dict[str, str]] = []
-        for msg in messages_attr:
-            role = getattr(msg, "role", None)
-            if role is None:
-                # HumanMessage / AIMessage / SystemMessage pattern
-                class_name = type(msg).__name__.lower()
-                if "human" in class_name or "user" in class_name:
-                    role = "user"
-                elif "ai" in class_name or "assistant" in class_name:
-                    role = "assistant"
-                elif "system" in class_name:
-                    role = "system"
-                else:
-                    role = "user"
-            content_val = getattr(msg, "content", None) or getattr(msg, "prompt", {})
-            if hasattr(content_val, "template"):
-                content_str = str(content_val.template)
-            else:
-                content_str = str(content_val)
-            result.append({"role": str(role), "content": content_str})
-        return result
+    from langchain_core.prompts import ChatPromptTemplate, PromptTemplate
 
-    # PromptTemplate — string-based
-    template_attr = getattr(lc_prompt, "template", None)
-    if template_attr is not None:
-        return str(template_attr)
+    if isinstance(lc_prompt, PromptTemplate):
+        return lc_prompt.template
+    if isinstance(lc_prompt, ChatPromptTemplate):
+        return [_extract_message(m) for m in lc_prompt.messages]
+    raise TypeError(f"Unsupported LangSmith prompt type: {type(lc_prompt).__name__}")
 
-    # Fallback: stringify whatever we got
-    return str(lc_prompt)
+
+def _extract_message(message: object) -> dict[str, str]:
+    from langchain_core.messages import AIMessage, ChatMessage, HumanMessage, SystemMessage
+    from langchain_core.prompts import (
+        AIMessagePromptTemplate,
+        ChatMessagePromptTemplate,
+        HumanMessagePromptTemplate,
+        PromptTemplate,
+        SystemMessagePromptTemplate,
+    )
+
+    roles = {
+        SystemMessage: "system",
+        HumanMessage: "user",
+        AIMessage: "assistant",
+        SystemMessagePromptTemplate: "system",
+        HumanMessagePromptTemplate: "user",
+        AIMessagePromptTemplate: "assistant",
+    }
+    if isinstance(message, (ChatMessage, ChatMessagePromptTemplate)):
+        role = message.role
+    else:
+        role = roles.get(type(message))
+    if role is not None:
+        if isinstance(message, (SystemMessage, HumanMessage, AIMessage, ChatMessage)):
+            if isinstance(message.content, str):
+                return {"role": role, "content": message.content}
+        elif isinstance(message.prompt, PromptTemplate):
+            return {"role": role, "content": message.prompt.template}
+    raise TypeError(f"Unsupported LangSmith chat message: {type(message).__name__}")
 
 
 class LangSmithPrompts:
