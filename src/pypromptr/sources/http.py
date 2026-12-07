@@ -3,47 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any
 
-from pypromptr._parsing import parse_prompt_text
-from pypromptr.prompts import MessagesPrompt, SimplePrompt
+from pydantic import BaseModel
 
-
-class HttpAdapter(Protocol):
-    """Port for HTTP fetching. Implement to swap out the real httpx client in tests."""
-
-    def fetch(self, url: str, method: str, headers: dict[str, str], timeout: float) -> str:
-        """Fetch content from url. Raises KeyError(url) on 404, propagates other errors."""
-        ...
+from pypromptr.sources.text import TextPrompts
 
 
-class FakeHttpAdapter:
-    """Test double: returns responses from an in-memory dict. Raises KeyError if URL not present."""
-
-    def __init__(self, responses: dict[str, str]) -> None:
-        self._responses = responses
-
-    def fetch(self, url: str, method: str, headers: dict[str, str], timeout: float) -> str:
-        if url not in self._responses:
-            raise KeyError(url)
-        return self._responses[url]
-
-
-class HttpxAdapter:
-    """Real adapter using httpx. Requires pip install pypromptr[http]."""
-
-    def fetch(self, url: str, method: str, headers: dict[str, str], timeout: float) -> str:
-        try:
-            import httpx
-        except ImportError as e:
-            raise ImportError("Install HTTP support with: pip install pypromptr[http]") from e
-
-        with httpx.Client() as client:
-            response = client.request(method, url, headers=headers, timeout=timeout)
-            if response.status_code == 404:
-                raise KeyError(url)
-            response.raise_for_status()
-            return response.text
+def _httpx_client() -> Any:
+    try:
+        import httpx
+    except ImportError as e:
+        raise ImportError("Install HTTP support with: pip install pypromptr[http]") from e
+    return httpx.Client()
 
 
 @dataclass
@@ -56,26 +28,33 @@ class HttpPrompt:
     timeout: float = 5.0
 
 
-class HttpPrompts:
-    """PromptSource that fetches prompts from pre-configured HTTP endpoints (lazy)."""
+class HttpPrompts(TextPrompts):
+    """Prompts fetched on demand from pre-configured HTTP endpoints (lazy).
+
+    A 404 response is a missing key. Pass ``client`` to reuse an existing
+    ``httpx.Client``; otherwise one is created.
+    """
 
     def __init__(
         self,
         mapping: dict[str, HttpPrompt],
         *,
-        adapter: HttpAdapter | None = None,
+        client: Any = None,
+        metadata_model: type[BaseModel] | None = None,
     ) -> None:
+        super().__init__(metadata_model=metadata_model)
         self._mapping = dict(mapping)
-        self._adapter: HttpAdapter = adapter if adapter is not None else HttpxAdapter()
+        self._client = client if client is not None else _httpx_client()
 
     def keys(self) -> list[str]:
-        """Return mapping keys. No I/O."""
-        return list(self._mapping.keys())
+        return list(self._mapping)
 
-    def get_prompt(self, key: str) -> SimplePrompt | MessagesPrompt:
-        """Fetch and parse the prompt for key. Raises KeyError if key not in mapping or adapter returns 404."""
-        if key not in self._mapping:
+    def read(self, key: str) -> str:
+        endpoint = self._mapping[key]
+        response = self._client.request(
+            endpoint.method, endpoint.url, headers=endpoint.headers, timeout=endpoint.timeout
+        )
+        if response.status_code == 404:
             raise KeyError(key)
-        config = self._mapping[key]
-        raw = self._adapter.fetch(config.url, config.method, config.headers, config.timeout)
-        return parse_prompt_text(raw)
+        response.raise_for_status()
+        return response.text

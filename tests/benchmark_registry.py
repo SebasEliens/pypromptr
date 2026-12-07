@@ -104,20 +104,19 @@ def test_get_prompt_callable_source(benchmark):
 
 
 # ---------------------------------------------------------------------------
-# GitRepoPrompts — fake adapter (no I/O) and real local repo
+# TextPrompts — in-memory text (the parsing every text-backed source shares)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.benchmark
-def test_get_prompt_git_fake_adapter(benchmark):
-    """GitRepoPrompts with FakeGitAdapter: in-memory round-trip + parsing."""
-    from pypromptr.sources.git import FakeGitAdapter, GitRepoPrompts
+def test_get_prompt_text_in_memory(benchmark):
+    """InMemoryTextPrompts: parsing cost shared by File, S3, Git and HTTP sources."""
+    from pypromptr.sources.text import InMemoryTextPrompts
 
-    adapter = FakeGitAdapter({
+    registry = PromptRegistry(InMemoryTextPrompts({
         "welcome": "Hello, {{name}}! Welcome to the service.\n",
         "system": "You are a helpful assistant.\n",
-    })
-    registry = PromptRegistry(GitRepoPrompts(adapter=adapter))
+    }))
     benchmark(registry.get_prompt, "welcome")
 
 
@@ -129,51 +128,6 @@ def test_get_prompt_git_local_repo(benchmark):
 
     repo_root = Path(__file__).parent.parent
     registry = PromptRegistry(GitRepoPrompts(local_path=repo_root, path="benchmarks/prompts"))
-    benchmark(registry.get_prompt, "welcome")
-
-
-# ---------------------------------------------------------------------------
-# S3Prompts — fake bucket adapter (no network)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.benchmark
-def test_get_prompt_s3_fake_adapter(benchmark):
-    """S3Prompts with FakeBucketAdapter: in-memory round-trip + parsing."""
-    from pypromptr.sources.s3 import FakeBucketAdapter, S3Prompts
-
-    adapter = FakeBucketAdapter({
-        "welcome": "Hello, {{name}}! Welcome to the service.\n",
-        "system": "You are a helpful assistant.\n",
-    })
-    registry = PromptRegistry(S3Prompts(adapter=adapter))
-    benchmark(registry.get_prompt, "welcome")
-
-
-# ---------------------------------------------------------------------------
-# HttpPrompts — fake HTTP adapter (no network)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.benchmark
-def test_get_prompt_http_fake_adapter(benchmark):
-    """HttpPrompts with FakeHttpAdapter: in-memory round-trip + parsing."""
-    from pypromptr.sources.http import FakeHttpAdapter, HttpPrompt, HttpPrompts
-
-    base = "https://prompts.example.com"
-    adapter = FakeHttpAdapter({
-        f"{base}/welcome": "Hello, {{name}}! Welcome to the service.\n",
-        f"{base}/system": "You are a helpful assistant.\n",
-    })
-    registry = PromptRegistry(
-        HttpPrompts(
-            {
-                "welcome": HttpPrompt(url=f"{base}/welcome"),
-                "system": HttpPrompt(url=f"{base}/system"),
-            },
-            adapter=adapter,
-        )
-    )
     benchmark(registry.get_prompt, "welcome")
 
 

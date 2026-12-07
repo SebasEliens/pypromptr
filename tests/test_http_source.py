@@ -1,111 +1,76 @@
-"""Tests for HttpPrompts. Uses FakeHttpAdapter — no httpx required."""
+"""Tests for HttpPrompts against a stand-in for an httpx.Client (no httpx or network required)."""
 
 import pytest
 
-from pypromptr.sources.http import FakeHttpAdapter, HttpPrompt, HttpPrompts
-from pypromptr.prompts import MessagesPrompt, SimplePrompt
+from pypromptr.prompts import SimplePrompt
+from pypromptr.sources.http import HttpPrompt, HttpPrompts
 
 
-PLAIN_TEXT = "Hello, world!"
-
-FRONTMATTER_TEXT = """\
----
-title: Greeting
----
-Hello from frontmatter!
-"""
-
-MESSAGES_TEXT = """\
-## system
-You are helpful.
-
-## user
-Hello
-"""
+class HTTPStatusError(Exception):
+    pass
 
 
-def make_source(mapping, responses):
-    return HttpPrompts(mapping, adapter=FakeHttpAdapter(responses))
+class FakeResponse:
+    def __init__(self, status_code: int, text: str = "") -> None:
+        self.status_code = status_code
+        self.text = text
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise HTTPStatusError(self.status_code)
 
 
-def test_keys_returns_mapping_keys():
-    source = make_source(
-        {"greeting": HttpPrompt("https://example.com/greeting")},
-        {"https://example.com/greeting": PLAIN_TEXT},
-    )
+class FakeClient:
+    """Implements httpx.Client.request as HttpPrompts calls it."""
+
+    def __init__(self, responses: dict[str, FakeResponse]) -> None:
+        self._responses = responses
+        self.requests: list[dict] = []
+
+    def request(self, method, url, *, headers, timeout):
+        self.requests.append({"method": method, "url": url, "headers": headers, "timeout": timeout})
+        return self._responses.get(url, FakeResponse(404))
+
+
+def test_keys_returns_mapping_keys_without_requests():
+    client = FakeClient({})
+    source = HttpPrompts({"greeting": HttpPrompt("https://x/greeting")}, client=client)
     assert source.keys() == ["greeting"]
+    assert client.requests == []
 
 
-def test_get_prompt_returns_simple_prompt():
-    url = "https://example.com/greeting"
-    source = make_source(
-        {"greeting": HttpPrompt(url)},
-        {url: PLAIN_TEXT},
-    )
+def test_get_prompt_parses_response_body():
+    url = "https://x/greeting"
+    source = HttpPrompts({"greeting": HttpPrompt(url)}, client=FakeClient({url: FakeResponse(200, "---\ntitle: T\n---\nHi")}))
     prompt = source.get_prompt("greeting")
     assert isinstance(prompt, SimplePrompt)
-    assert prompt.content == PLAIN_TEXT
+    assert prompt.content == "Hi"
+    assert prompt.metadata.model_extra["title"] == "T"
 
 
-def test_get_prompt_parses_frontmatter():
-    url = "https://example.com/fm"
-    source = make_source(
-        {"fm": HttpPrompt(url)},
-        {url: FRONTMATTER_TEXT},
-    )
-    prompt = source.get_prompt("fm")
-    assert isinstance(prompt, SimplePrompt)
-    assert prompt.content == "Hello from frontmatter!"
-    assert prompt.metadata.model_extra["title"] == "Greeting"
-
-
-def test_get_prompt_parses_messages_prompt():
-    url = "https://example.com/chat"
-    source = make_source(
-        {"chat": HttpPrompt(url)},
-        {url: MESSAGES_TEXT},
-    )
-    prompt = source.get_prompt("chat")
-    assert isinstance(prompt, MessagesPrompt)
-    assert prompt.messages[0]["role"] == "system"
-    assert prompt.messages[1]["role"] == "user"
-
-
-def test_get_prompt_raises_key_error_for_unknown_key():
-    source = make_source({}, {})
+def test_unmapped_key_raises_key_error():
     with pytest.raises(KeyError):
-        source.get_prompt("nonexistent")
+        HttpPrompts({}, client=FakeClient({})).get_prompt("nonexistent")
 
 
-def test_get_prompt_raises_key_error_when_adapter_returns_404():
-    url = "https://example.com/missing"
-    source = make_source(
-        {"missing": HttpPrompt(url)},
-        {},  # URL not in responses → FakeHttpAdapter raises KeyError
-    )
+def test_404_raises_key_error():
+    source = HttpPrompts({"missing": HttpPrompt("https://x/missing")}, client=FakeClient({}))
     with pytest.raises(KeyError):
         source.get_prompt("missing")
 
 
-def test_get_prompt_passes_method_and_headers_to_adapter():
-    """Verify that HttpPrompts passes method and headers through to the adapter."""
-    url = "https://example.com/secure"
-    captured = {}
+def test_other_error_statuses_propagate():
+    url = "https://x/broken"
+    source = HttpPrompts({"broken": HttpPrompt(url)}, client=FakeClient({url: FakeResponse(500)}))
+    with pytest.raises(HTTPStatusError):
+        source.get_prompt("broken")
 
-    class CapturingAdapter:
-        def fetch(self, url, method, headers, timeout):
-            captured["url"] = url
-            captured["method"] = method
-            captured["headers"] = headers
-            captured["timeout"] = timeout
-            return "content"
 
+def test_sends_configured_method_headers_and_timeout():
+    url = "https://x/secure"
+    client = FakeClient({url: FakeResponse(200, "content")})
     source = HttpPrompts(
-        {"secure": HttpPrompt(url, method="POST", headers={"X-Token": "abc"}, timeout=10.0)},
-        adapter=CapturingAdapter(),
+        {"secure": HttpPrompt(url, method="POST", headers={"X-Token": "abc"}, timeout=10.0)}, client=client
     )
     source.get_prompt("secure")
-    assert captured["url"] == url
-    assert captured["method"] == "POST"
-    assert captured["headers"] == {"X-Token": "abc"}
-    assert captured["timeout"] == 10.0
+    assert client.requests == [{"method": "POST", "url": url, "headers": {"X-Token": "abc"}, "timeout": 10.0}]

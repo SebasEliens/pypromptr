@@ -7,7 +7,8 @@ from pypromptr.prompts import (
     SimplePrompt,
 )
 from pypromptr.sources.callable import CallablePromptSource
-from pypromptr.sources.file import FilePromptMetadata, FilePrompts, FilePromptsConfig
+from pypromptr.sources.file import FilePromptMetadata, FilePrompts
+from pypromptr.sources.text import InMemoryTextPrompts, TextPrompts
 from pypromptr.registry import (
     AsyncPromptSource,
     InMemoryPrompts,
@@ -62,8 +63,8 @@ __all__ = [
     "CallablePromptSource",
     "FilePromptMetadata",
     "FilePrompts",
-    "FilePromptsConfig",
     "InMemoryPrompts",
+    "InMemoryTextPrompts",
     "KeyedPromptSource",
     "Message",
     "MessagesPrompt",
@@ -72,6 +73,7 @@ __all__ = [
     "PromptSource",
     "RenderedPrompt",
     "SimplePrompt",
+    "TextPrompts",
     "source_keys",
     # default registry
     "aget",
