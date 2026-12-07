@@ -9,9 +9,35 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv run pytest -rs
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uvx ruff check --select F
+
+  build:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
-      - run: uv run pytest
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - name: sdist holds only the allowlisted files
+        run: |
+          tar tzf dist/*.tar.gz | cut -d/ -f2 | sort -u > top-level.txt
+          printf '%s\n' .gitignore CHANGELOG.md LICENSE PKG-INFO README.md docs pyproject.toml src tests | sort > expected.txt
+          diff expected.txt top-level.txt

@@ -2,240 +2,281 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pypromptr)](https://pypi.org/project/pypromptr/)
 
-Prompt registry with swappable backends: in-memory dicts, a directory of markdown files, or an external store (e.g. LangFuse). Same API regardless of where prompts live.
+A prompt registry with swappable backends. Keep prompts in markdown files, in memory, or in an external store (S3, Git, HTTP, SQL, MongoDB, LangFuse, LangSmith), and read them through one API.
 
 ## Install
 
 ```bash
 pip install pypromptr
-
-# with LangFuse support:
-pip install pypromptr[langfuse]
 ```
+
+The core package depends only on Pydantic and PyYAML. Each external store is an optional extra:
+
+```bash
+pip install "pypromptr[s3]"         # also: git, http, sql, mongo, langfuse, langsmith
+```
+
+pypromptr needs Python 3.12 or later.
 
 ## Quick start
 
-The fastest path is the module-level default registry — no `PromptRegistry` instance needed:
+Put each prompt in its own markdown file. The file name is the prompt key. This is `prompts/welcome.md`:
+
+```markdown
+---
+title: Welcome
+---
+## system
+You are a friendly assistant.
+
+## user
+Say hello to {{name}}.
+```
+
+Register the directory and render the prompt:
 
 ```python
 import pypromptr
-from pypromptr import FilePrompts, InMemoryPrompts, SimplePrompt
+from pypromptr import FilePrompts, SimplePrompt
 
-# Register a directory of markdown files
 pypromptr.register_prompt_source(FilePrompts("prompts/"))
+pypromptr.register_prompt("goodbye", SimplePrompt(content="Goodbye, {{name}}!"))
 
-# Or register individual prompts directly
-pypromptr.register_prompt(
-    "welcome",
-    SimplePrompt(content="Hello, {{name}}!", metadata={}),
-)
-
-# Get rendered content from anywhere in your app
 rendered = pypromptr.get("welcome", name="Alice")
-
-# Get the raw prompt object
-prompt = pypromptr.get_prompt("welcome")
+print(rendered.messages)
+# [{'role': 'system', 'content': 'You are a friendly assistant.'}, {'role': 'user', 'content': 'Say hello to Alice.'}]
+print(pypromptr.get("goodbye", name="Alice").content)
+# Goodbye, Alice!
 ```
 
-Last registered source wins. `register_prompt` always overrides any source for the same key.
+The module-level functions use one default registry. The last source you register has the highest priority, and `register_prompt` overrides every source for its key.
 
-## PromptRegistry
+## Prompt format
 
-For explicit control — multiple isolated registries, combining registries, or dependency injection — use `PromptRegistry` directly:
+Every text-based source (files, S3, Git, HTTP, SQL, MongoDB) parses prompt text the same way:
+
+- Optional YAML frontmatter between `---` lines becomes the prompt's metadata. Frontmatter that is not valid YAML, or is not a mapping, raises `ValueError`.
+- `## system`, `## user` and `## assistant` headings split the body into messages, and the prompt is a `MessagesPrompt`. Without these headings, the whole body is the content of a `SimplePrompt`.
+- `render(**kwargs)` replaces each `{{name}}` placeholder with the value you pass. Placeholders you do not pass stay as they are.
+
+`RenderedPrompt.messages` is always a list of `{"role", "content"}` dicts. For a `SimplePrompt` it holds one `user` message, and `RenderedPrompt.content` holds the text.
+
+## Registries
+
+Use `PromptRegistry` for an isolated registry, for example one per application component or one per test. It tries its sources in order, and the first source that has the key wins:
 
 ```python
-from pypromptr import PromptRegistry, InMemoryPrompts, FilePrompts
+from pypromptr import FilePrompts, InMemoryPrompts, PromptRegistry, SimplePrompt
 
-# Single source
-registry = PromptRegistry(InMemoryPrompts({
-    "welcome": SimplePrompt(content="Hello, {{name}}!", metadata={}),
-}))
+defaults = InMemoryPrompts({
+    "welcome": SimplePrompt(content="Hello, {{name}}!"),
+    "goodbye": SimplePrompt(content="Goodbye, {{name}}!"),
+})
+registry = PromptRegistry(FilePrompts("prompts/"), defaults)
 
-# From a directory of markdown files (lazy load on access)
-registry = PromptRegistry(FilePrompts("prompts/"))
+print(registry.keys())
+# ['goodbye', 'welcome']
+print(registry.get("goodbye", name="Alice").content)
+# Goodbye, Alice!
+print(type(registry.get_prompt("welcome")).__name__)  # prompts/welcome.md wins over the default
+# MessagesPrompt
 
-# Multiple sources — first match wins
-registry = PromptRegistry(FilePrompts("prompts/"), InMemoryPrompts(defaults))
-
-# Access
-prompt = registry.get_prompt("welcome")
-rendered = registry.get("welcome", name="Alice")
-
-# Combine two registries
-combined = app_prompts + lib_prompts
+# Add two registries to try the left one's sources first.
+extra = PromptRegistry(InMemoryPrompts({"help": SimplePrompt(content="How can I help?")}))
+combined = registry + extra
+print(combined.keys())
+# ['goodbye', 'help', 'welcome']
 ```
 
 ## Sources
 
-| Source | Use case |
-|--------|----------|
-| **InMemoryPrompts** | Dict of key → prompt; no I/O. |
-| **FilePrompts** | Directory of markdown files; keys from filenames; lazy load on `get_prompt(key)`. `FilePrompts(path, extension=".md")`. |
-| **S3Prompts**, **GitRepoPrompts**, **HttpPrompts** | Optional extras (`s3`, `git`, `http`): the same text format from a bucket, a Git ref, or HTTP endpoints. |
-| **TextPrompts** | Base of the four text sources above. Subclass it and implement `keys()` and `read(key) -> str` (raise `KeyError(key)` when missing) to load text from any other store; parsing is shared. `InMemoryTextPrompts(dict)` holds raw text in memory. |
-| **CallablePromptSource** | Dict of callables invoked on demand — wrap any custom fetch logic. |
-| **MongoPrompts** | Optional (`mongo`): one document per prompt in a MongoDB collection, with an optional `metadata` sub-document and an equality filter. See [Optional: MongoDB](#optional-mongodb). |
-| **LangFusePrompts** | Optional: `pip install pypromptr[langfuse]`, then `from pypromptr.sources.langfuse import LangFusePrompts`. |
+| Source | Import | Extra | Stores |
+|--------|--------|-------|--------|
+| `InMemoryPrompts` | `pypromptr` | | A dict of key to prompt object. |
+| `InMemoryTextPrompts` | `pypromptr` | | A dict of key to prompt text. |
+| `FilePrompts` | `pypromptr` | | One file per prompt in a directory. |
+| `CallablePromptSource` | `pypromptr` | | A dict of key to a function that returns a prompt. |
+| `S3Prompts` | `pypromptr.sources.s3` | `s3` | One object per prompt in an S3-compatible bucket. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_s3.md) |
+| `GitRepoPrompts` | `pypromptr.sources.git` | `git` | One file per prompt at a Git ref. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_gitrepo.md) |
+| `HttpPrompts` | `pypromptr.sources.http` | `http` | One URL per prompt. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_http.md) |
+| `SqlPrompts` | `pypromptr.sources.sql` | `sql` | One row per prompt in a SQL table. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_sql.md) |
+| `MongoPrompts` | `pypromptr.sources.mongo` | `mongo` | One document per prompt in a MongoDB collection. [Reference](https://github.com/SebasEliens/pypromptr/blob/main/docs/source_mongo.md) |
+| `LangFusePrompts` | `pypromptr.sources.langfuse` | `langfuse` | Prompts managed in LangFuse. |
+| `LangSmithPrompts` | `pypromptr.sources.langsmith` | `langsmith` | Prompts managed in LangSmith. |
 
-### CallablePromptSource
+### LangFuse
 
-Use `CallablePromptSource` to plug in any retrieval logic without subclassing — a database query, an HTTP call, a feature-flag lookup, anything:
-
-```python
-from pypromptr import CallablePromptSource
-import pypromptr
-
-def fetch_from_db(key):
-    row = db.query("SELECT content FROM prompts WHERE key = %s", key)
-    return SimplePrompt(content=row["content"], metadata={})
-
-pypromptr.register_prompt_source(CallablePromptSource({
-    "system":   lambda: fetch_from_db("system"),
-    "fallback": lambda: fetch_from_db("fallback"),
-}))
-```
-
-Async callables are also supported — use `aget_prompt` / `aget` to await them:
-
-```python
-async def fetch_async():
-    async with aiohttp.ClientSession() as s:
-        r = await s.get("https://prompts.example.com/welcome")
-        return SimplePrompt(content=await r.text(), metadata={})
-
-pypromptr.register_prompt_source(CallablePromptSource({
-    "welcome": fetch_async,
-}))
-
-rendered = await pypromptr.aget("welcome", name="Alice")
-```
-
-### Custom PromptSource
-
-For a reusable backend (e.g. your own CMS or vector store), implement the `PromptSource` protocol directly — only `get_prompt` is required:
-
-```python
-from pypromptr import PromptSource, PromptLike
-
-class MyStore:
-    def keys(self) -> list[str]:          # optional — enables enumeration
-        return my_store.list_keys()
-
-    def get_prompt(self, key: str) -> PromptLike:
-        result = my_store.fetch(key)
-        if result is None:
-            raise KeyError(key)           # must raise KeyError for missing keys
-        return SimplePrompt(content=result, metadata={})
-
-    async def aget_prompt(self, key: str) -> PromptLike:  # optional — native async
-        result = await my_store.afetch(key)
-        if result is None:
-            raise KeyError(key)
-        return SimplePrompt(content=result, metadata={})
-
-pypromptr.register_prompt_source(MyStore())
-```
-
-`keys()` and `aget_prompt()` are optional. Sources without `keys()` still participate in resolution; sources without `aget_prompt()` fall back to running `get_prompt` in a thread pool.
-
-## Caching
-
-Wrap any source with `CachedPromptSource` to avoid re-fetching on every call:
-
-```python
-from pypromptr import CachedPromptSource, PromptRegistry
-from pypromptr.sources.s3 import S3Prompts
-
-registry = PromptRegistry(
-    CachedPromptSource(S3Prompts(...), ttl=300)
-)
-```
-
-**Two strategies:**
-
-`"ttl"` *(default)* — serve cached value within TTL; block the caller on first fetch and on every expiry. Simple and predictable.
-
-`"swr"` *(stale-while-revalidate)* — always return cached immediately after the first fetch; when the TTL expires, return stale and refresh in the background. The caller never blocks after warm-up. Recommended for remote sources (HTTP, S3, LangSmith).
-
-```python
-CachedPromptSource(S3Prompts(...), ttl=300, strategy="swr")
-```
-
-`ttl=None` caches forever (no expiry, no background refresh).
-
-**Manual invalidation:**
-
-```python
-source = CachedPromptSource(S3Prompts(...), ttl=300)
-source.invalidate("welcome")  # evict one key
-source.clear()                # evict everything
-```
-
-`keys()` results are cached with the same TTL. Both sync (`get_prompt`) and async (`aget_prompt`) paths are supported.
-
-## Lazy loading and init
-
-- **Keys** are resolved at init from the source's `keys()` (no full prompt bodies loaded for file/remote sources).
-- **Bodies** are loaded on demand when you call `get_prompt(key)` or `get(key, ...)`.
-- **validate_at_init**: When `True`, the registry can optionally validate that each key is fetchable at startup; when `False`, only the key set is built.
-
-## Typing and metadata
-
-Prompts carry optional Pydantic metadata. The registry is designed so that `get_prompt("key")` can be typed per key.
-
-## Optional: LangFuse
-
-```bash
-pip install pypromptr[langfuse]
-```
-
-Configure via environment (`LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_HOST`) or pass a client:
+`LangFusePrompts()` reads `LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_HOST` from the environment. You can also pass `secret_key`, `public_key` and `host`, or an existing `client`. The prompt's LangFuse `config` becomes its metadata.
 
 ```python
 from pypromptr import PromptRegistry
 from pypromptr.sources.langfuse import LangFusePrompts
 
 registry = PromptRegistry(LangFusePrompts())
-rendered = registry.get("my-prompt-name", **variables)
+print(registry.get("welcome", name="Alice").content)
+# Hello, Alice!
 ```
 
-Configure env vars or pass a custom client for alternatives (LangSmith, Helicone, generic HTTP).
+### LangSmith
 
-## Optional: MongoDB
+`LangSmithPrompts` maps your keys to LangSmith prompt identifiers (`"owner/name"` or `"owner/name:commit"`). It reads `LANGSMITH_API_KEY` from the environment, or takes `api_key`, `api_url` or an existing `client`. LangChain `{name}` variables become `{{name}}` placeholders.
 
-```bash
-pip install pypromptr[mongo]
+```python
+from pypromptr import PromptRegistry
+from pypromptr.sources.langsmith import LangSmithPrompts
+
+registry = PromptRegistry(LangSmithPrompts({"welcome": "my-org/welcome"}))
+print(registry.get("welcome", name="Alice").content)
+# Hello, Alice!
 ```
 
-Each prompt is a document `{"key": ..., "content": ..., "metadata": {...}}`. `content` uses the markdown prompt format, so `## role` sections become messages. Field, database and collection names are configurable; `where` filters on extra fields such as an environment:
+### MongoDB
+
+Each prompt is a document `{"key": ..., "content": ..., "metadata": {...}}`. `content` uses the prompt format above. `where` is an equality filter on other fields, such as an environment:
 
 ```python
 from pypromptr import PromptRegistry
 from pypromptr.sources.mongo import MongoPrompts
 
 registry = PromptRegistry(MongoPrompts("mongodb://localhost/app", where={"env": "prod"}))
-rendered = registry.get("welcome", name="Ann")
+print(registry.get("welcome", name="Alice").content)
+# Hello, Alice!
 ```
 
-Pass `client=` to reuse an existing `MongoClient`. See [docs/source_mongo.md](docs/source_mongo.md).
+## Your own store
 
-## Public API
+The fastest way to plug in custom retrieval is `CallablePromptSource`. Each value is a function with no arguments that returns a prompt:
 
-**From `pypromptr`:**
-- `PromptRegistry` — main entry point.
-- `CachedPromptSource` — TTL / SWR caching wrapper for any source.
-- `InMemoryPrompts`, `FilePrompts`, `FilePromptMetadata`, `TextPrompts`, `InMemoryTextPrompts`.
-- `SimplePrompt`, `MessagesPrompt`, `Message`, `RenderedPrompt`. Both prompt types substitute `{{name}}` placeholders on `render(**kwargs)`.
+```python
+from pypromptr import CallablePromptSource, PromptRegistry, SimplePrompt
 
-**Optional (requires `pypromptr[langfuse]`):**
-- `from pypromptr.sources.langfuse import LangFusePrompts`
+flags = {"tone": "formal"}
 
-**Optional (requires `pypromptr[mongo]`):**
-- `from pypromptr.sources.mongo import MongoPrompts`
+def greeting() -> SimplePrompt:
+    text = "Good day, {{name}}." if flags["tone"] == "formal" else "Hey {{name}}!"
+    return SimplePrompt(content=text)
 
-Use `PromptRegistry(*sources)` with any `PromptSource` (implement `keys()` and `get_prompt(key)`). There is no separate `from_mapping` or `load_source`; use `InMemoryPrompts(mapping)` or `FilePrompts(path)` and pass them to `PromptRegistry`.
+registry = PromptRegistry(CallablePromptSource({"greeting": greeting}))
+print(registry.get("greeting", name="Alice").content)
+# Good day, Alice.
+```
 
-## Feedback & contributing
+If your store holds one text document per key, subclass `TextPrompts`. Implement `keys()` and `read(key)`, and raise `KeyError(key)` for a missing key. The base class parses the text in the prompt format above:
+
+```python
+import os
+
+from pypromptr import PromptRegistry, TextPrompts
+
+class EnvPrompts(TextPrompts):
+    """Prompts in environment variables named PROMPT_<KEY>."""
+
+    def keys(self) -> list[str]:
+        return [name.removeprefix("PROMPT_").lower() for name in os.environ if name.startswith("PROMPT_")]
+
+    def read(self, key: str) -> str:
+        try:
+            return os.environ[f"PROMPT_{key.upper()}"]
+        except KeyError:
+            raise KeyError(key) from None
+
+os.environ["PROMPT_GREETING"] = "Hi {{name}}!"
+print(PromptRegistry(EnvPrompts()).get("greeting", name="Alice").content)
+# Hi Alice!
+```
+
+Any object with `get_prompt(key)` is a source. `keys()` and `async aget_prompt(key)` are optional:
+
+```python
+from pypromptr import PromptRegistry, SimplePrompt
+
+class VersionedPrompts:
+    """Serves the latest version of each prompt."""
+
+    def __init__(self, versions: dict[str, list[str]]) -> None:
+        self._versions = versions
+
+    def keys(self) -> list[str]:
+        return list(self._versions)
+
+    def get_prompt(self, key: str) -> SimplePrompt:
+        if key not in self._versions:
+            raise KeyError(key)  # a missing key must raise KeyError
+        history = self._versions[key]
+        return SimplePrompt(content=history[-1], metadata={"version": len(history)})
+
+registry = PromptRegistry(VersionedPrompts({"welcome": ["Hi {{name}}", "Hello, {{name}}!"]}))
+print(registry.get_prompt("welcome").metadata.version)
+# 2
+```
+
+The registry treats `KeyError` as "not in this source" and tries the next source. Any other exception reaches the caller. [Adding a prompt store](https://github.com/SebasEliens/pypromptr/blob/main/docs/ADDING_A_PROMPT_STORE.md) describes the full contract.
+
+## Async
+
+`aget_prompt` and `aget` await sources that implement `aget_prompt`, such as `CachedPromptSource` and async functions in `CallablePromptSource`. They run every other source's `get_prompt` in a thread pool:
+
+```python
+import asyncio
+
+import pypromptr
+from pypromptr import CallablePromptSource, SimplePrompt
+
+async def fetch_welcome() -> SimplePrompt:
+    await asyncio.sleep(0)  # stands in for an HTTP call or a database query
+    return SimplePrompt(content="Hello, {{name}}!")
+
+pypromptr.register_prompt_source(CallablePromptSource({"welcome": fetch_welcome}))
+rendered = await pypromptr.aget("welcome", name="Alice")
+print(rendered.content)
+# Hello, Alice!
+```
+
+## Caching
+
+Wrap any source in `CachedPromptSource` so that repeated lookups do not fetch again:
+
+```python
+from pypromptr import CachedPromptSource, FilePrompts, PromptRegistry
+
+source = CachedPromptSource(FilePrompts("prompts/"), ttl=300, strategy="swr")
+registry = PromptRegistry(source)
+registry.get("welcome", name="Alice")
+
+source.invalidate("welcome")  # evict one key
+source.clear()                # evict every key
+```
+
+- `strategy="ttl"` (the default) serves the cached prompt until `ttl` seconds pass, then fetches again while the caller waits.
+- `strategy="swr"` (stale-while-revalidate) serves the cached prompt even after it expires and refreshes it in the background. After the first fetch, callers never wait. Use it for remote sources.
+- `ttl=None` caches each prompt until you invalidate it.
+
+The cache stores `keys()` with the same `ttl`. It never caches errors.
+
+## Typed metadata
+
+Pass a Pydantic model as `metadata_model` to validate each prompt's metadata. `FilePrompts`, `InMemoryTextPrompts`, `S3Prompts`, `GitRepoPrompts`, `HttpPrompts`, `SqlPrompts` and `MongoPrompts` accept it:
+
+```python
+from pydantic import BaseModel
+
+from pypromptr import FilePrompts, PromptRegistry
+
+class PromptMeta(BaseModel):
+    title: str
+    temperature: float = 0.7
+
+registry = PromptRegistry(FilePrompts("prompts/", metadata_model=PromptMeta))
+print(registry.get_prompt("welcome").metadata)
+# title='Welcome' temperature=0.7
+```
+
+Metadata that does not match the model raises `pydantic.ValidationError` when you fetch the prompt. Without a model, metadata is a `PromptMetadata` that accepts any keys.
+
+## Lazy loading
+
+Sources load a prompt only when you ask for its key. `PromptRegistry.keys()` asks each source for its keys on the first call and caches the result for the registry's lifetime. To fail at startup when a prompt is missing or malformed, pass `validate_at_init=True`: the registry then fetches every key when you create it.
+
+## Feedback
 
 Found a bug or have a question? [Open an issue](https://github.com/SebasEliens/pypromptr/issues).
-Ideas and feature requests welcome too.

@@ -1,8 +1,9 @@
 """Prompt types: SimplePrompt, MessagesPrompt, and RenderedPrompt."""
 
-from typing import TypedDict
+from collections.abc import Mapping
+from typing import Annotated, Any, TypedDict
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 
 class Message(TypedDict):
@@ -18,10 +19,18 @@ class PromptMetadata(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+def _to_metadata(value: Any) -> Any:
+    return PromptMetadata.model_validate(value) if isinstance(value, Mapping) else value
+
+
+# Any Pydantic model; a plain dict becomes PromptMetadata, and omitting it gives an empty PromptMetadata.
+Metadata = Annotated[BaseModel, BeforeValidator(_to_metadata), Field(default_factory=PromptMetadata)]
+
+
 class RenderedPrompt(BaseModel):
     """Result of rendering a prompt; carries metadata and final content for use (e.g. by an LLM)."""
 
-    metadata: BaseModel
+    metadata: Metadata
     content: str = ""
     messages: list[Message] = []
 
@@ -36,7 +45,7 @@ def _substitute(content: str, variables: dict[str, object]) -> str:
 class SimplePrompt(BaseModel):
     """Single-block prompt; render substitutes {{key}} placeholders."""
 
-    metadata: BaseModel
+    metadata: Metadata
     content: str
 
     def render(self, **kwargs: object) -> RenderedPrompt:
@@ -51,7 +60,7 @@ class SimplePrompt(BaseModel):
 class MessagesPrompt(BaseModel):
     """Multi-block prompt; render substitutes {{key}} placeholders in each message."""
 
-    metadata: BaseModel
+    metadata: Metadata
     messages: list[Message]
 
     def render(self, **kwargs: object) -> RenderedPrompt:

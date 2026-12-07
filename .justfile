@@ -2,9 +2,7 @@
 publish-test:
     uv publish --publish-url https://test.pypi.org/legacy/ --token $(grep -A3 '\[testpypi\]' ~/.pypirc | grep password | awk '{print $3}')
 
-# Publish to PyPI
-publish:
-    uv publish --token $(grep -A3 '\[pypi\]' ~/.pypirc | grep password | awk '{print $3}')
+# Publish to PyPI: push a v<version> tag; see docs/RELEASING.md
 
 test:
     uv run pytest

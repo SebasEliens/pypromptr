@@ -4,28 +4,29 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+import yaml
 from pydantic import BaseModel
 
 from pypromptr.prompts import Message, MessagesPrompt, PromptMetadata, SimplePrompt
 
 
-def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
-    """Split YAML frontmatter and body. Returns (metadata_dict, body). Handles python-frontmatter and frontmatter 3.x."""
-    try:
-        import frontmatter as fm
+_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*\r?$\n?", re.DOTALL | re.MULTILINE)
 
-        if hasattr(fm, "loads"):
-            post = fm.loads(raw)
-            return (dict(post.metadata), post.content)
-        parser = fm.Frontmatter()
-        out = parser.read(raw)
-        attrs = out.get("attributes") or {}
-        body = out.get("body", "")
-        if not body.strip() and not attrs:
-            body = raw
-        return (attrs, body)
-    except Exception:
+
+def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
+    """Split leading ``---`` YAML frontmatter from the body. Raises ValueError for malformed frontmatter."""
+    match = _FRONTMATTER.match(raw)
+    if match is None:
         return ({}, raw)
+    try:
+        meta = yaml.safe_load(match.group(1))
+    except yaml.YAMLError as e:
+        raise ValueError(f"Invalid YAML frontmatter: {e}") from e
+    if meta is None:
+        meta = {}
+    if not isinstance(meta, dict):
+        raise ValueError(f"YAML frontmatter must be a mapping, got {type(meta).__name__}")
+    return (meta, raw[match.end():])
 
 
 def _parse_role_sections(body: str) -> list[Message]:

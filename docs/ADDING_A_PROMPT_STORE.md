@@ -16,7 +16,7 @@ def get_prompt(self, key: str) -> PromptLike:
         data = self._backend.fetch(key)
     except BackendNotFoundError:
         raise KeyError(key)  # must be KeyError
-    return SimplePrompt(content=data["content"], metadata={})
+    return SimplePrompt(content=data["content"])
 ```
 
 Other errors (network failures, parse errors, auth failures) may propagate freely.
@@ -27,7 +27,7 @@ Implement for native async I/O (aiohttp, asyncpg, etc.). When present, `PromptRe
 
 ### Optional: `keys() -> list[str]`
 
-Return the set of prompt keys **without** loading prompt bodies. When present, the registry calls this at init to build the known key set (used by `registry.keys()` and `validate_at_init`). Sources without `keys()` are skipped for enumeration but still participate fully in resolution.
+Return the prompt keys **without** loading prompt bodies. `PromptRegistry.keys()` calls it on its first call and caches the result; `validate_at_init=True` fetches every key it returns. Sources without `keys()` are skipped for enumeration but still participate fully in resolution.
 
 Omit `keys()` if listing all prompts is expensive or unsupported by your backend (e.g. a remote store with no list API).
 
@@ -61,30 +61,5 @@ If your store keeps metadata in its own field rather than in frontmatter (as `Sq
 - **FilePrompts**, **S3Prompts**, **GitRepoPrompts**, **HttpPrompts** — `TextPrompts` over a directory, a bucket, a Git ref, or HTTP endpoints.
 - **InMemoryTextPrompts** — `TextPrompts` over a dict of key → raw text; handy in tests.
 - **SqlPrompts**, **MongoPrompts** — optional extras (`sql`, `mongo`); one row or document per key, metadata in its own column or field.
-- **LangFusePrompts** — optional extra; `pip install pypromptr[langfuse]`. See below.
-
-## LangFuse (optional)
-
-Install: `pip install pypromptr[langfuse]`
-
-Configure via environment or explicit arguments:
-
-- **Env:** `LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_HOST` (optional; default LangFuse cloud).
-- **Explicit:** `LangFusePrompts(secret_key=..., public_key=..., host=...)` or pass an existing `client` (e.g. for tests).
-
-Usage:
-
-```python
-from pypromptr import PromptRegistry
-from pypromptr.sources.langfuse import LangFusePrompts
-
-registry = PromptRegistry(LangFusePrompts())
-prompt = registry.get_prompt("my-prompt-name")
-rendered = registry.get("my-prompt-name", **variables)
-```
-
-## Other stores (candidates)
-
-- **LangSmith** — prompt management and versioning; different API and auth.
-- **Helicone** — observability and prompt management.
-- **Generic HTTP** — implement a small wrapper that calls your REST API in `get_prompt(key)` and maps responses to pypromptr prompt types.
+- **LangFusePrompts**, **LangSmithPrompts** — optional extras (`langfuse`, `langsmith`); prompts managed in those services.
+- **CallablePromptSource** — dict of key → function that returns a prompt.

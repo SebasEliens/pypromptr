@@ -5,14 +5,17 @@ build-backend = "hatchling.build"
 [project]
 name = "pypromptr"
 version = "0.1.0"
-description = "Prompt registry with swappable backends (in-memory, file, LangFuse)."
+description = "Prompt registry with swappable backends: in-memory, markdown files, S3, Git, HTTP, SQL, MongoDB, LangFuse and LangSmith."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Sebas Eliëns", email = "sebas.eliens@gmail.com" }]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
+keywords = ["prompts", "prompt-management", "llm", "registry", "langfuse", "langsmith"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Intended Audience :: Developers",
@@ -20,13 +23,13 @@ classifiers = [
     "Development Status :: 3 - Alpha",
 ]
 dependencies = [
-    "frontmatter>=1.1.0",
     "pydantic>=2.12.5",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 langfuse = ["langfuse>=2.0"]
-langsmith = ["langsmith>=0.1"]
+langsmith = ["langsmith>=0.1", "langchain-core>=0.3"]
 http = ["httpx>=0.27"]
 s3 = ["boto3>=1.26"]
 git = ["gitpython>=3.1"]
@@ -40,15 +43,17 @@ Issues = "https://github.com/SebasEliens/pypromptr/issues"
 
 [dependency-groups]
 dev = [
+    "boto3>=1.26",
+    "gitpython>=3.1",
+    "httpx>=0.27",
+    "langchain-core>=0.3",
+    "langfuse>=2.0",
+    "langsmith>=0.1",
     "mongomock>=4.3.0",
     "pymongo>=4.20.2",
     "pytest>=9.0.2",
     "pytest-asyncio>=0.24",
     "pytest-benchmark>=4.0.0",
-]
-benchmark = [
-    {include-group = "dev"},
-    "gitpython>=3.1",
     "sqlalchemy>=2.0",
 ]
 
@@ -63,3 +68,6 @@ addopts = "-m 'not benchmark'"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pypromptr"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "docs", "README.md", "LICENSE", "CHANGELOG.md"]

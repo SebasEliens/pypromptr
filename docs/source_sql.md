@@ -1,40 +1,33 @@
-# Design: SqlPrompts
+# SqlPrompts reference
 
-## Motivation
+`SqlPrompts` reads one row per prompt from a SQL table through SQLAlchemy. It works with any database that SQLAlchemy supports, such as PostgreSQL, MySQL and SQLite. The content column is parsed in the [prompt format](../README.md#prompt-format).
 
-Teams already running a relational database often want to store prompts there too — alongside the rest of their application data. Benefits:
-
-- Versioning via a `version` column or audit table
-- A/B variants selectable via SQL
-- Managed access control through existing DB roles
-- No extra infrastructure
-
-Works with any SQLAlchemy-supported database: PostgreSQL, MySQL, SQLite, and others.
-
-## Optional dependency
+## Install
 
 ```bash
-pip install pypromptr[sql]
-# adds: sqlalchemy
+pip install "pypromptr[sql]"   # adds SQLAlchemy; install your database driver too
 ```
 
-## Interface
+## Constructor
 
 ```python
-from pypromptr.sql_source import SqlPrompts
+from pypromptr.sources.sql import SqlPrompts
 
 source = SqlPrompts(
-    url="postgresql+psycopg2://user:pass@localhost/mydb",
-    # OR pass an existing engine/connection
-    engine=my_engine,
-
-    table="prompts",           # table name; default: "prompts"
-    key_column="key",          # column holding the prompt key; default: "key"
-    content_column="content",  # column holding the prompt body; default: "content"
-    metadata_column="metadata",# JSON column for metadata; default: "metadata" (nullable)
-    where=None,                # optional SQLAlchemy clause for filtering, e.g. active=True
+    "postgresql+psycopg://user:pass@localhost/app",  # url, or pass engine=
+    engine=None,                # an existing SQLAlchemy engine
+    table="prompts",
+    key_column="key",
+    content_column="content",
+    metadata_column="metadata",
+    where=None,                 # equality filter, for example {"env": "prod"}
+    metadata_model=None,        # Pydantic model that validates metadata
 )
 ```
+
+Give `url` or `engine`. With `url`, the source creates an engine with `create_engine(url)`.
+
+`where` is a dict of column name to value. Each pair becomes an `AND`-joined `column = :value` condition, with the value as a bound parameter. The table name, the column names, and the `where` keys go into the SQL text as written. Set them from your code, never from user input.
 
 ## Expected schema
 
@@ -42,47 +35,25 @@ source = SqlPrompts(
 CREATE TABLE prompts (
     key      TEXT PRIMARY KEY,
     content  TEXT NOT NULL,
-    metadata JSONB             -- nullable; use NULL or {} if not needed
+    metadata JSONB             -- a JSON object, as JSON, JSONB or text; NULL for none
 );
 ```
 
-Columns beyond these are ignored. The schema is intentionally minimal — teams add `version`, `environment`, `created_at` etc. to suit their needs, using `where` to filter.
+The source ignores other columns unless `where` names them. If you filter on a column such as `env`, make `(key, env)` unique so each lookup matches one row.
 
-## Behaviour
+## Behavior
 
-### `keys() -> list[str]`
-`SELECT key FROM {table} [WHERE ...]`. Returns all matching keys. Called at init.
-
-### `get_prompt(key: str) -> PromptLike`
-`SELECT content, metadata FROM {table} WHERE key = :key [AND ...]`. Raises `KeyError(key)` if no row is found. Parses `content` as a prompt template if it contains `{{` (same heuristic as `FilePrompts`), otherwise as a `SimplePrompt`.
-
-## Notes
-
-- Uses a connection pool via SQLAlchemy engine; connection management is handled by SQLAlchemy.
-- `where` enables multi-tenant or multi-environment setups from a single table: `where=and_(col("env") == "prod", col("active") == True)`.
-- No ORM models — raw `select()` statements only, to avoid coupling to any specific model layer.
-- Thread-safe; SQLAlchemy connection pools are designed for concurrent use.
-- No file-watcher; prompt updates are read on the next `get_prompt` call (no caching by default).
+- `keys()` runs `SELECT key FROM prompts [WHERE ...]`.
+- `get_prompt(key)` runs `SELECT content, metadata FROM prompts WHERE [...] AND key = :key`. No row raises `KeyError(key)`.
+- The metadata column holds a JSON object: a JSON or JSONB column that the driver decodes, or JSON text. Its keys override frontmatter keys in `content`. NULL or an empty value means no metadata. Text that is not valid JSON raises `ValueError`.
+- Every call runs a query on a pooled connection. Wrap the source in `CachedPromptSource` to cache prompts.
 
 ## Example
 
 ```python
 from pypromptr import PromptRegistry
-from pypromptr.sql_source import SqlPrompts
+from pypromptr.sources.sql import SqlPrompts
 
-registry = PromptRegistry(
-    SqlPrompts("postgresql+psycopg2://user:pass@db/app", table="prompts"),
-)
-rendered = registry.get("welcome-email", user="Alice")
-```
-
-### With filtering (multi-environment)
-
-```python
-from sqlalchemy import column
-
-source = SqlPrompts(
-    engine=my_engine,
-    where=(column("environment") == "production") & (column("active") == True),
-)
+registry = PromptRegistry(SqlPrompts("sqlite:///prompts.db", where={"env": "prod"}))
+rendered = registry.get("welcome", name="Alice")
 ```
