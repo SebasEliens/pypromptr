@@ -10,7 +10,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Literal
 
-from pypromptr.registry import PromptLike, PromptSource, afetch, source_keys
+from pypromptr.registry import PromptLike, PromptSource, afetch, asource_keys, source_keys
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,16 @@ class CachedPromptSource:
             entry = self._keys
         if entry is None or not self._is_fresh(entry):
             entry = _CacheEntry(source_keys(self._source), time.monotonic())
+            with self._lock:
+                self._keys = entry
+        return list(entry.value)
+
+    async def akeys(self) -> list[str]:
+        """Async keys(): lists through the wrapped source's akeys() when it has one; shares keys()'s cache."""
+        with self._lock:
+            entry = self._keys
+        if entry is None or not self._is_fresh(entry):
+            entry = _CacheEntry(await asource_keys(self._source), time.monotonic())
             with self._lock:
                 self._keys = entry
         return list(entry.value)

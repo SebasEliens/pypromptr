@@ -574,7 +574,6 @@ class _AsyncKeysOnlySource:
         raise KeyError(key)
 
 
-@pytest.mark.xfail(strict=True, reason="CachedPromptSource has no akeys(), so async listing falls back to sync keys()")
 async def test_akeys_uses_the_wrapped_sources_async_listing_and_caches_it():
     inner = _AsyncKeysOnlySource()
     cached = CachedPromptSource(inner, ttl=60)

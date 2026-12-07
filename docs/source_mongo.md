@@ -67,7 +67,7 @@ async def main() -> None:
     rendered = await registry.aget("welcome", name="Alice")
 ```
 
-A `CachedPromptSource` around an async-only `MongoPrompts` caches prompts but lists keys through the sync `keys()`, so give it a sync client too if you list keys.
+A `CachedPromptSource` around an async-only `MongoPrompts` caches both prompts and `akeys()`; only the sync `keys()` needs a sync client.
 
 ## Example
 
