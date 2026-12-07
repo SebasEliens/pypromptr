@@ -129,7 +129,6 @@ def test_get_prompt_respects_where_filter():
         source.get_prompt("p2")
 
 
-@pytest.mark.xfail(strict=True, reason="SqlPrompts has no metadata_model argument")
 def test_metadata_model_validates_merged_metadata():
     from pydantic import BaseModel, ConfigDict
 

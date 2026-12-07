@@ -9,6 +9,7 @@ This project uses [semantic versioning](https://semver.org/).
 
 ### Added
 - `MongoPrompts` source (`pip install pypromptr[mongo]`): one prompt per document in a MongoDB collection, with configurable field names, an optional metadata sub-document and an equality filter.
+- `SqlPrompts(metadata_model=...)` validates each prompt's merged frontmatter and metadata-column values with a Pydantic model, like the other sources.
 
 ### Changed
 - `SimplePrompt` and `MessagesPrompt` now substitute `{{name}}` placeholders on `render(**kwargs)`. `SimplePromptTemplate` and `MessagesPromptTemplate` are removed; use the plain types.
