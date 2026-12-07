@@ -53,6 +53,8 @@ class MyStorePrompts(TextPrompts):
             raise KeyError(key) from None
 ```
 
+If your store keeps metadata in its own field rather than in frontmatter (as `SqlPrompts` does with its JSON column), implement `get_prompt` yourself and parse the text with `parse_prompt_text(text, metadata_model, metadata=fields)` from `pypromptr._parsing`; `fields` override frontmatter keys.
+
 ## Built-in sources
 
 - **InMemoryPrompts** — dict of key → prompt; no I/O.

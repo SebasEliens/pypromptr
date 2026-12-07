@@ -45,16 +45,22 @@ def _parse_role_sections(body: str) -> list[Message]:
     return result
 
 
-def parse_prompt_text(raw: str, metadata_model: type[BaseModel] | None = None) -> SimplePrompt | MessagesPrompt:
+def parse_prompt_text(
+    raw: str,
+    metadata_model: type[BaseModel] | None = None,
+    *,
+    metadata: Mapping[str, Any] | None = None,
+) -> SimplePrompt | MessagesPrompt:
     """Parse raw text (with optional YAML frontmatter) into a SimplePrompt or MessagesPrompt.
 
     If the body contains ## role sections, returns a MessagesPrompt.
-    Otherwise returns a SimplePrompt.
+    Otherwise returns a SimplePrompt. ``metadata`` is for stores that keep
+    metadata beside the text; its keys override frontmatter keys.
     """
     fm_dict, body = _parse_frontmatter(raw)
     body = body.strip()
     model = metadata_model or PromptMetadata
-    metadata = model.model_validate(fm_dict or {})
+    metadata = model.model_validate({**(fm_dict or {}), **(metadata or {})})
     messages = _parse_role_sections(body)
     if messages:
         return MessagesPrompt(metadata=metadata, messages=messages)
